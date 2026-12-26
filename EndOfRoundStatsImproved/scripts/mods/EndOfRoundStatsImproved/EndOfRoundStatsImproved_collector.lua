@@ -41,16 +41,19 @@ local collector = {
 	local_player_key = nil,
 	last_attacker_by_unit = {},
 	last_attacker_by_go_id = {},
+	last_hit_time_by_go_id = {},
 	last_weakspot_by_unit = {},
 	last_weakspot_by_go_id = {},
 	counted_kill_units = {},
 	counted_kill_go_ids = {},
 	pending_kills = {},
-	uncounted_dead_units = {},
+	uncounted_deaths = {},
+	pending_stagger_by_go_id = {},
 	interaction_type_by_unit = {},
 	stagger_anim_names_by_breed = {},
 	stagger_indices_by_breed = {},
 	learned_anim_index_by_breed = {},
+	learned_stagger_indices_ready = {},
 	previous_ability_by_key = {},
 	finishing_humans = {},
 	finishing_human_set = {},
@@ -347,6 +350,12 @@ local function remember_anim_index(unit, event_name, event_index)
 end
 
 local function stagger_indices_for_breed(breed_name)
+	local cached = collector.stagger_indices_by_breed[breed_name]
+
+	if cached then
+		return cached
+	end
+
 	local indices = {}
 	local names = collect_stagger_anim_names(breed_name)
 	local learned = collector.learned_anim_index_by_breed[breed_name]
@@ -366,6 +375,51 @@ local function stagger_indices_for_breed(breed_name)
 	return indices
 end
 
+local function restore_animation_state(unit, ...)
+	local value_count = select("#", ...)
+
+	if value_count == 0 then
+		return
+	end
+
+	local first_value = ...
+
+	if type(first_value) == "table" then
+		Unit.animation_set_state(unit, unpack(first_value))
+	else
+		Unit.animation_set_state(unit, ...)
+	end
+end
+
+local function learn_stagger_indices_for_unit(unit, breed)
+	if not unit or not breed or collector.learned_stagger_indices_ready[breed.name] then
+		return
+	end
+
+	if not Unit.has_animation_state_machine or not Unit.has_animation_state_machine(unit) then
+		return
+	end
+
+	local names = collect_stagger_anim_names(breed.name)
+	local learned = learned_indices_for_breed(breed.name)
+
+	for anim_name, _ in pairs(names) do
+		if Unit.has_animation_event(unit, anim_name) then
+			local state_first, state_second = Unit.animation_get_state(unit)
+			local event_index = original_animation_event(unit, anim_name)
+
+			restore_animation_state(unit, state_first, state_second)
+
+			if type(event_index) == "number" then
+				learned[anim_name] = event_index
+			end
+		end
+	end
+
+	collector.stagger_indices_by_breed[breed.name] = nil
+	collector.learned_stagger_indices_ready[breed.name] = true
+end
+
 local function unit_go_id(unit)
 	local unit_spawner = Managers.state and Managers.state.unit_spawner
 
@@ -376,64 +430,32 @@ local function unit_go_id(unit)
 	return unit_spawner:game_object_id(unit)
 end
 
-local function kill_already_counted(attacked_unit)
+local function kill_already_counted(attacked_unit, go_id)
 	if attacked_unit and collector.counted_kill_units[attacked_unit] then
 		return true
 	end
 
-	local go_id = unit_go_id(attacked_unit)
+	go_id = go_id or unit_go_id(attacked_unit)
 
 	return go_id ~= nil and collector.counted_kill_go_ids[go_id] == true
 end
 
-local function mark_kill_counted(attacked_unit)
+local function mark_kill_counted(attacked_unit, go_id)
 	if attacked_unit then
 		collector.counted_kill_units[attacked_unit] = true
 	end
 
-	local go_id = unit_go_id(attacked_unit)
+	go_id = go_id or unit_go_id(attacked_unit)
 
 	if go_id then
 		collector.counted_kill_go_ids[go_id] = true
 	end
 end
 
-local function record_kill(attacking_player, attacked_unit, breed, hit_weakspot)
-	if not attacking_player or not breed then
-		return
-	end
-
-	if kill_already_counted(attacked_unit) then
-		return
-	end
-
-	mark_kill_counted(attacked_unit)
-
-	add_stat(attacking_player, "session_kills", 1)
-
-	if breed.tags and breed.tags.special then
-		add_stat(attacking_player, "session_special_kills", 1)
-	end
-
-	if breed.tags and breed.tags.elite then
-		add_stat(attacking_player, "session_elite_kills", 1)
-	end
-
-	if hit_weakspot then
-		add_stat(attacking_player, "session_weakspot_kills", 1)
-	end
-end
-
-local function record_kill_by_key(attacker_key, attacked_unit, breed, hit_weakspot)
+local function apply_kill_stats_by_key(attacker_key, breed, hit_weakspot)
 	if not attacker_key or not breed then
 		return
 	end
-
-	if kill_already_counted(attacked_unit) then
-		return
-	end
-
-	mark_kill_counted(attacked_unit)
 
 	add_stat_by_key(attacker_key, "session_kills", 1)
 
@@ -447,6 +469,112 @@ local function record_kill_by_key(attacker_key, attacked_unit, breed, hit_weaksp
 
 	if hit_weakspot then
 		add_stat_by_key(attacker_key, "session_weakspot_kills", 1)
+	end
+end
+
+local function record_kill(attacking_player, attacked_unit, breed, hit_weakspot, go_id)
+	if not attacking_player or not breed then
+		return false
+	end
+
+	if kill_already_counted(attacked_unit, go_id) then
+		return false
+	end
+
+	mark_kill_counted(attacked_unit, go_id)
+	apply_kill_stats_by_key(player_key(attacking_player), breed, hit_weakspot)
+
+	return true
+end
+
+local function record_kill_by_key(attacker_key, attacked_unit, breed, hit_weakspot, go_id)
+	if not attacker_key or not breed then
+		return false
+	end
+
+	if kill_already_counted(attacked_unit, go_id) then
+		return false
+	end
+
+	mark_kill_counted(attacked_unit, go_id)
+	apply_kill_stats_by_key(attacker_key, breed, hit_weakspot)
+
+	return true
+end
+
+local function take_pending_kill(preferred_player_key)
+	if preferred_player_key then
+		for i = 1, #collector.pending_kills do
+			local pending = collector.pending_kills[i]
+
+			if pending and pending.player_key == preferred_player_key then
+				table.remove(collector.pending_kills, i)
+
+				return pending
+			end
+		end
+	end
+
+	if #collector.pending_kills > 0 then
+		return table.remove(collector.pending_kills, 1)
+	end
+
+	return nil
+end
+
+local function take_uncounted_death()
+	while #collector.uncounted_deaths > 0 do
+		local death = table.remove(collector.uncounted_deaths, 1)
+
+		if death and death.breed and not kill_already_counted(death.unit, death.go_id) then
+			return death
+		end
+	end
+
+	return nil
+end
+
+local function remember_hit(attacked_unit, attacking_player, hit_weakspot)
+	local attacker_key = player_key(attacking_player)
+	local go_id = unit_go_id(attacked_unit)
+	local t = Managers.time and Managers.time:time("main") or 0
+
+	if attacked_unit then
+		collector.last_attacker_by_unit[attacked_unit] = attacker_key
+		collector.last_weakspot_by_unit[attacked_unit] = hit_weakspot and true or false
+	end
+
+	if go_id then
+		collector.last_attacker_by_go_id[go_id] = attacker_key
+		collector.last_weakspot_by_go_id[go_id] = hit_weakspot and true or false
+		collector.last_hit_time_by_go_id[go_id] = t
+
+		if collector.pending_stagger_by_go_id[go_id] then
+			collector.pending_stagger_by_go_id[go_id] = nil
+			add_stat(attacking_player, "session_enemies_staggered", 1)
+		end
+	end
+
+	return attacker_key, go_id
+end
+
+local function credit_stagger(unit)
+	local breed = unit_breed(unit)
+
+	if not breed or not Breed.is_minion(breed) then
+		return
+	end
+
+	local go_id = unit_go_id(unit)
+	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
+	local last_hit_time = go_id and collector.last_hit_time_by_go_id[go_id]
+	local t = Managers.time and Managers.time:time("main") or 0
+	local recent_hit = last_hit_time ~= nil and (t - last_hit_time) <= 0.5
+
+	if attacker_key and recent_hit then
+		add_stat_by_key(attacker_key, "session_enemies_staggered", 1)
+	elseif go_id then
+		collector.pending_stagger_by_go_id[go_id] = true
 	end
 end
 
@@ -467,13 +595,7 @@ local function handle_stagger_anim_name(unit, event_name)
 		return
 	end
 
-	local go_id = unit_go_id(unit)
-	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
-	local attacker_entry = attacker_key and collector.players[attacker_key]
-
-	if attacker_entry then
-		attacker_entry.stats.session_enemies_staggered = (attacker_entry.stats.session_enemies_staggered or 0) + 1
-	end
+	credit_stagger(unit)
 end
 
 local function handle_stagger_anim_index(unit, event_index)
@@ -487,19 +609,15 @@ local function handle_stagger_anim_index(unit, event_index)
 		return
 	end
 
+	learn_stagger_indices_for_unit(unit, breed)
+
 	local indices = stagger_indices_for_breed(breed.name)
 
 	if not indices[event_index] then
 		return
 	end
 
-	local go_id = unit_go_id(unit)
-	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
-	local attacker_entry = attacker_key and collector.players[attacker_key]
-
-	if attacker_entry then
-		attacker_entry.stats.session_enemies_staggered = (attacker_entry.stats.session_enemies_staggered or 0) + 1
-	end
+	credit_stagger(unit)
 end
 
 function collector.install_animation_event_tracker()
@@ -523,15 +641,18 @@ function collector.reset()
 	table.clear(collector.player_order)
 	table.clear(collector.last_attacker_by_unit)
 	table.clear(collector.last_attacker_by_go_id)
+	table.clear(collector.last_hit_time_by_go_id)
 	table.clear(collector.last_weakspot_by_unit)
 	table.clear(collector.last_weakspot_by_go_id)
 	table.clear(collector.counted_kill_units)
 	table.clear(collector.counted_kill_go_ids)
 	table.clear(collector.pending_kills)
-	table.clear(collector.uncounted_dead_units)
+	table.clear(collector.uncounted_deaths)
+	table.clear(collector.pending_stagger_by_go_id)
 	table.clear(collector.interaction_type_by_unit)
 	table.clear(collector.stagger_indices_by_breed)
 	table.clear(collector.learned_anim_index_by_breed)
+	table.clear(collector.learned_stagger_indices_ready)
 	table.clear(collector.previous_ability_by_key)
 	table.clear(collector.finishing_humans)
 	table.clear(collector.finishing_human_set)
@@ -633,39 +754,27 @@ function collector.on_attack_result(attacked_unit, attacking_unit, hit_weakspot,
 	end
 
 	if attacked_unit and breed and Breed.is_minion(breed) then
-		local attacker_key = player_key(attacking_player)
-		local go_id = unit_go_id(attacked_unit)
-
-		collector.last_attacker_by_unit[attacked_unit] = attacker_key
-		collector.last_weakspot_by_unit[attacked_unit] = hit_weakspot and true or false
-
-		if go_id then
-			collector.last_attacker_by_go_id[go_id] = attacker_key
-			collector.last_weakspot_by_go_id[go_id] = hit_weakspot and true or false
-		end
+		remember_hit(attacked_unit, attacking_player, hit_weakspot)
 	end
 
 	if attack_result == attack_results.died then
 		if breed then
-			record_kill(attacking_player, attacked_unit, breed, hit_weakspot)
+			record_kill(attacking_player, attacked_unit, breed, hit_weakspot, unit_go_id(attacked_unit))
 		else
 			local pending_key = player_key(attacking_player)
-			local matched_unit = nil
+			local death = take_uncounted_death()
 
-			while #collector.uncounted_dead_units > 0 and not matched_unit do
-				local dead_unit = table.remove(collector.uncounted_dead_units, 1)
+			if death then
+				record_kill_by_key(pending_key, death.unit, death.breed, hit_weakspot, death.go_id)
 
-				if dead_unit and not kill_already_counted(dead_unit) and unit_breed(dead_unit) then
-					matched_unit = dead_unit
+				if death.breed.is_boss and damage_amount > 0 then
+					add_stat_by_key(pending_key, "session_boss_damage_dealt", damage_amount)
 				end
-			end
-
-			if matched_unit then
-				record_kill(attacking_player, matched_unit, unit_breed(matched_unit), hit_weakspot)
 			else
 				collector.pending_kills[#collector.pending_kills + 1] = {
 					player_key = pending_key,
 					hit_weakspot = hit_weakspot and true or false,
+					damage = damage_amount,
 				}
 			end
 		end
@@ -685,36 +794,36 @@ function collector.on_minion_dead(unit)
 
 	local go_id = unit_go_id(unit)
 
-	if kill_already_counted(unit) then
+	if kill_already_counted(unit, go_id) then
 		collector.last_attacker_by_unit[unit] = nil
 		collector.last_weakspot_by_unit[unit] = nil
 
 		if go_id then
 			collector.last_attacker_by_go_id[go_id] = nil
 			collector.last_weakspot_by_go_id[go_id] = nil
+			collector.last_hit_time_by_go_id[go_id] = nil
+			collector.pending_stagger_by_go_id[go_id] = nil
 		end
 
 		return
 	end
 
-	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
-	local hit_weakspot = collector.last_weakspot_by_unit[unit]
+	local preferred_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
+	local pending = take_pending_kill(preferred_key)
 
-	if hit_weakspot == nil and go_id then
-		hit_weakspot = collector.last_weakspot_by_go_id[go_id]
-	end
+	if pending then
+		record_kill_by_key(pending.player_key, unit, breed, pending.hit_weakspot, go_id)
 
-	if not attacker_key and #collector.pending_kills > 0 then
-		local pending = table.remove(collector.pending_kills, 1)
-
-		attacker_key = pending and pending.player_key
-		hit_weakspot = pending and pending.hit_weakspot
-	end
-
-	if attacker_key then
-		record_kill_by_key(attacker_key, unit, breed, hit_weakspot)
+		if breed.is_boss and (pending.damage or 0) > 0 then
+			add_stat_by_key(pending.player_key, "session_boss_damage_dealt", pending.damage)
+		end
 	else
-		collector.uncounted_dead_units[#collector.uncounted_dead_units + 1] = unit
+		collector.uncounted_deaths[#collector.uncounted_deaths + 1] = {
+			unit = unit,
+			go_id = go_id,
+			breed = breed,
+			damage = 0,
+		}
 	end
 
 	collector.last_attacker_by_unit[unit] = nil
@@ -723,6 +832,24 @@ function collector.on_minion_dead(unit)
 	if go_id then
 		collector.last_attacker_by_go_id[go_id] = nil
 		collector.last_weakspot_by_go_id[go_id] = nil
+		collector.last_hit_time_by_go_id[go_id] = nil
+		collector.pending_stagger_by_go_id[go_id] = nil
+	end
+end
+
+function collector.on_unit_destroyed(unit, go_id)
+	if unit then
+		collector.counted_kill_units[unit] = nil
+		collector.last_attacker_by_unit[unit] = nil
+		collector.last_weakspot_by_unit[unit] = nil
+	end
+
+	if go_id then
+		collector.counted_kill_go_ids[go_id] = nil
+		collector.last_attacker_by_go_id[go_id] = nil
+		collector.last_weakspot_by_go_id[go_id] = nil
+		collector.last_hit_time_by_go_id[go_id] = nil
+		collector.pending_stagger_by_go_id[go_id] = nil
 	end
 end
 
@@ -819,10 +946,13 @@ local function ability_was_used(previous_ability, prefix, component)
 	end
 
 	local charges = component.num_charges
+	local resource = component.resource
 	local active = component.active
 	local previous_charges = previous_ability[prefix .. "_charges"]
+	local previous_resource = previous_ability[prefix .. "_resource"]
 	local previous_active = previous_ability[prefix .. "_active"]
 	local used_by_charge = previous_charges ~= nil and charges ~= nil and charges < previous_charges
+	local used_by_resource = previous_resource ~= nil and resource ~= nil and resource < previous_resource
 	local used_by_active = previous_active == false and active == true
 
 	local t = Managers.time and Managers.time:time("main") or 0
@@ -832,13 +962,7 @@ local function ability_was_used(previous_ability, prefix, component)
 		return false, 0
 	end
 
-	if used_by_charge then
-		previous_ability[prefix .. "_counted_until"] = t + 0.2
-
-		return true, previous_charges - charges
-	end
-
-	if used_by_active then
+	if used_by_charge or used_by_resource or used_by_active then
 		previous_ability[prefix .. "_counted_until"] = t + 0.2
 
 		return true, 1

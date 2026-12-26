@@ -187,6 +187,32 @@ mod:hook_require("scripts/managers/minion/minion_death_manager", function ()
 	end)
 end)
 
+mod:hook_require("scripts/foundation/managers/unit_spawner/unit_spawner_manager", function ()
+	mod:hook(CLASS.UnitSpawnerManager, "destroy_game_object_unit", function (func, self, game_object_id, owner_id)
+		local unit = self._network_units and self._network_units[game_object_id]
+
+		func(self, game_object_id, owner_id)
+
+		if not mod_enabled() then
+			return
+		end
+
+		collector.on_unit_destroyed(unit, game_object_id)
+	end)
+
+	mod:hook(CLASS.UnitSpawnerManager, "mark_for_deletion", function (func, self, unit)
+		local go_id = unit and self.game_object_id and self:game_object_id(unit) or nil
+
+		func(self, unit)
+
+		if not mod_enabled() then
+			return
+		end
+
+		collector.on_unit_destroyed(unit, go_id)
+	end)
+end)
+
 mod:hook_require("scripts/ui/views/end_view/end_view", function ()
 	mod:hook_safe(CLASS.EndView, "on_enter", function (self)
 		if not mod_enabled() then
