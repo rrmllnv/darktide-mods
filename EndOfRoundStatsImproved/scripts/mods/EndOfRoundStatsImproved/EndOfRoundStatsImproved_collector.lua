@@ -29,20 +29,38 @@ local SAVE_INTERACTION_TYPES = {
 	rescue = true,
 }
 
+local DODGE_SUCCESS_SOUND_EVENTS = {
+	["wwise/events/player/play_player_dodge_melee_success"] = true,
+	["wwise/events/player/play_player_dodge_melee_success_specials"] = true,
+	["wwise/events/player/play_player_dodge_ranged_success"] = true,
+}
+
 local collector = {
 	players = {},
 	player_order = {},
+	local_player_key = nil,
 	last_attacker_by_unit = {},
+	last_attacker_by_go_id = {},
+	last_weakspot_by_unit = {},
+	last_weakspot_by_go_id = {},
+	counted_kill_units = {},
+	counted_kill_go_ids = {},
+	pending_kills = {},
+	uncounted_dead_units = {},
 	interaction_type_by_unit = {},
-	stagger_indices_by_breed = {},
 	stagger_anim_names_by_breed = {},
-	previous_state_by_key = {},
+	stagger_indices_by_breed = {},
+	learned_anim_index_by_breed = {},
 	previous_ability_by_key = {},
+	finishing_humans = {},
+	finishing_human_set = {},
 	collecting = false,
 }
 
-local function is_alive_unit(unit)
-	return unit ~= nil and ALIVE[unit]
+local original_animation_event = Unit.animation_event
+
+local function unit_exists(unit)
+	return unit ~= nil and ScriptUnit.has_extension(unit, "unit_data_system") ~= nil
 end
 
 local function player_key(player)
@@ -73,11 +91,114 @@ local function empty_stats()
 	return stats
 end
 
+local function remember_local_player_key()
+	local local_player = Managers.player and Managers.player:local_player(1)
+
+	if local_player then
+		collector.local_player_key = player_key(local_player)
+	end
+end
+
+local function is_human_player(player)
+	return player ~= nil and player.is_human_controlled and player:is_human_controlled()
+end
+
+local function replace_key_in_list(list, old_key, new_key)
+	local seen = {}
+	local write_index = 1
+
+	for i = 1, #list do
+		local key = list[i] == old_key and new_key or list[i]
+
+		if key and not seen[key] then
+			list[write_index] = key
+			seen[key] = true
+			write_index = write_index + 1
+		end
+	end
+
+	for i = write_index, #list do
+		list[i] = nil
+	end
+end
+
+local function migrate_player_key(old_key, new_key)
+	if not old_key or not new_key or old_key == new_key then
+		return
+	end
+
+	local old_entry = collector.players[old_key]
+
+	if not old_entry then
+		return
+	end
+
+	local new_entry = collector.players[new_key]
+
+	if new_entry then
+		for i = 1, #STAT_KEYS do
+			local stat_name = STAT_KEYS[i]
+
+			new_entry.stats[stat_name] = (new_entry.stats[stat_name] or 0) + (old_entry.stats[stat_name] or 0)
+		end
+	else
+		old_entry.key = new_key
+		collector.players[new_key] = old_entry
+	end
+
+	collector.players[old_key] = nil
+	replace_key_in_list(collector.player_order, old_key, new_key)
+	replace_key_in_list(collector.finishing_humans, old_key, new_key)
+
+	if collector.finishing_human_set[old_key] then
+		collector.finishing_human_set[old_key] = nil
+		collector.finishing_human_set[new_key] = true
+	end
+
+	if collector.local_player_key == old_key then
+		collector.local_player_key = new_key
+	end
+
+	if collector.previous_ability_by_key[old_key] then
+		collector.previous_ability_by_key[new_key] = collector.previous_ability_by_key[old_key]
+		collector.previous_ability_by_key[old_key] = nil
+	end
+
+	for unit, attacker_key in pairs(collector.last_attacker_by_unit) do
+		if attacker_key == old_key then
+			collector.last_attacker_by_unit[unit] = new_key
+		end
+	end
+
+	for go_id, attacker_key in pairs(collector.last_attacker_by_go_id) do
+		if attacker_key == old_key then
+			collector.last_attacker_by_go_id[go_id] = new_key
+		end
+	end
+
+	for i = 1, #collector.pending_kills do
+		local pending = collector.pending_kills[i]
+
+		if pending.player_key == old_key then
+			pending.player_key = new_key
+		end
+	end
+end
+
 local function ensure_player_entry(player)
+	if not is_human_player(player) then
+		return nil
+	end
+
+	local unique_id = player.unique_id and player:unique_id() or nil
 	local key = player_key(player)
 
 	if not key then
 		return nil
+	end
+
+	if unique_id and unique_id ~= key then
+		migrate_player_key(unique_id, key)
 	end
 
 	local entry = collector.players[key]
@@ -93,15 +214,13 @@ local function ensure_player_entry(player)
 		}
 		collector.players[key] = entry
 		collector.player_order[#collector.player_order + 1] = key
-	else
-		if player.name then
-			entry.name = player:name() or entry.name
-		end
+	elseif player.name then
+		entry.name = player:name() or entry.name
 	end
 
-	local local_player = Managers.player and Managers.player:local_player(1)
+	remember_local_player_key()
 
-	entry.is_local = local_player ~= nil and player_key(local_player) == key
+	entry.is_local = collector.local_player_key ~= nil and collector.local_player_key == key
 
 	return entry
 end
@@ -120,8 +239,22 @@ local function add_stat(player, stat_name, amount)
 	entry.stats[stat_name] = (entry.stats[stat_name] or 0) + (amount or 1)
 end
 
+local function add_stat_by_key(player_key_value, stat_name, amount)
+	if not collector.collecting or not player_key_value or not stat_name then
+		return
+	end
+
+	local entry = collector.players[player_key_value]
+
+	if not entry then
+		return
+	end
+
+	entry.stats[stat_name] = (entry.stats[stat_name] or 0) + (amount or 1)
+end
+
 local function player_from_unit(unit)
-	if not is_alive_unit(unit) then
+	if unit == nil then
 		return nil
 	end
 
@@ -143,7 +276,7 @@ local function player_from_unit(unit)
 end
 
 local function unit_breed(unit)
-	if not is_alive_unit(unit) then
+	if unit == nil then
 		return nil
 	end
 
@@ -161,8 +294,6 @@ local function collect_stagger_anim_names(breed_name)
 
 	local names = {}
 	local actions_data = BreedActions[breed_name]
-	local stagger_action = actions_data and actions_data.stagger
-	local stagger_anims = stagger_action and stagger_action.stagger_anims
 
 	local function walk(node)
 		if type(node) == "string" then
@@ -174,27 +305,57 @@ local function collect_stagger_anim_names(breed_name)
 		end
 	end
 
-	walk(stagger_anims)
+	if actions_data then
+		for _, action_data in pairs(actions_data) do
+			if type(action_data) == "table" then
+				walk(action_data.stagger_anims)
+				walk(action_data.running_stagger_anim_left)
+				walk(action_data.running_stagger_anim_right)
+			end
+		end
+	end
+
 	collector.stagger_anim_names_by_breed[breed_name] = names
 
 	return names
 end
 
-local function stagger_indices_for_unit(unit, breed_name)
-	local cached = collector.stagger_indices_by_breed[breed_name]
+local function learned_indices_for_breed(breed_name)
+	local learned = collector.learned_anim_index_by_breed[breed_name]
 
-	if cached then
-		return cached
+	if not learned then
+		learned = {}
+		collector.learned_anim_index_by_breed[breed_name] = learned
 	end
 
+	return learned
+end
+
+local function remember_anim_index(unit, event_name, event_index)
+	if not unit_exists(unit) or not event_name or type(event_index) ~= "number" then
+		return
+	end
+
+	local breed = unit_breed(unit)
+
+	if not breed or not Breed.is_minion(breed) then
+		return
+	end
+
+	learned_indices_for_breed(breed.name)[event_name] = event_index
+	collector.stagger_indices_by_breed[breed.name] = nil
+end
+
+local function stagger_indices_for_breed(breed_name)
 	local indices = {}
 	local names = collect_stagger_anim_names(breed_name)
+	local learned = collector.learned_anim_index_by_breed[breed_name]
 
-	for anim_name, _ in pairs(names) do
-		if Unit.has_animation_event(unit, anim_name) then
-			local event_index = Unit.animation_event(unit, anim_name)
+	if learned then
+		for anim_name, _ in pairs(names) do
+			local event_index = learned[anim_name]
 
-			if event_index then
+			if type(event_index) == "number" then
 				indices[event_index] = true
 			end
 		end
@@ -205,8 +366,92 @@ local function stagger_indices_for_unit(unit, breed_name)
 	return indices
 end
 
-local function handle_stagger_anim(unit, event_index)
-	if not collector.collecting or not is_alive_unit(unit) or event_index == nil then
+local function unit_go_id(unit)
+	local unit_spawner = Managers.state and Managers.state.unit_spawner
+
+	if not unit or not unit_spawner then
+		return nil
+	end
+
+	return unit_spawner:game_object_id(unit)
+end
+
+local function kill_already_counted(attacked_unit)
+	if attacked_unit and collector.counted_kill_units[attacked_unit] then
+		return true
+	end
+
+	local go_id = unit_go_id(attacked_unit)
+
+	return go_id ~= nil and collector.counted_kill_go_ids[go_id] == true
+end
+
+local function mark_kill_counted(attacked_unit)
+	if attacked_unit then
+		collector.counted_kill_units[attacked_unit] = true
+	end
+
+	local go_id = unit_go_id(attacked_unit)
+
+	if go_id then
+		collector.counted_kill_go_ids[go_id] = true
+	end
+end
+
+local function record_kill(attacking_player, attacked_unit, breed, hit_weakspot)
+	if not attacking_player or not breed then
+		return
+	end
+
+	if kill_already_counted(attacked_unit) then
+		return
+	end
+
+	mark_kill_counted(attacked_unit)
+
+	add_stat(attacking_player, "session_kills", 1)
+
+	if breed.tags and breed.tags.special then
+		add_stat(attacking_player, "session_special_kills", 1)
+	end
+
+	if breed.tags and breed.tags.elite then
+		add_stat(attacking_player, "session_elite_kills", 1)
+	end
+
+	if hit_weakspot then
+		add_stat(attacking_player, "session_weakspot_kills", 1)
+	end
+end
+
+local function record_kill_by_key(attacker_key, attacked_unit, breed, hit_weakspot)
+	if not attacker_key or not breed then
+		return
+	end
+
+	if kill_already_counted(attacked_unit) then
+		return
+	end
+
+	mark_kill_counted(attacked_unit)
+
+	add_stat_by_key(attacker_key, "session_kills", 1)
+
+	if breed.tags and breed.tags.special then
+		add_stat_by_key(attacker_key, "session_special_kills", 1)
+	end
+
+	if breed.tags and breed.tags.elite then
+		add_stat_by_key(attacker_key, "session_elite_kills", 1)
+	end
+
+	if hit_weakspot then
+		add_stat_by_key(attacker_key, "session_weakspot_kills", 1)
+	end
+end
+
+local function handle_stagger_anim_name(unit, event_name)
+	if not collector.collecting or not unit_exists(unit) or not event_name then
 		return
 	end
 
@@ -216,13 +461,14 @@ local function handle_stagger_anim(unit, event_index)
 		return
 	end
 
-	local indices = stagger_indices_for_unit(unit, breed.name)
+	local names = collect_stagger_anim_names(breed.name)
 
-	if not indices[event_index] then
+	if not names[event_name] then
 		return
 	end
 
-	local attacker_key = collector.last_attacker_by_unit[unit]
+	local go_id = unit_go_id(unit)
+	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
 	local attacker_entry = attacker_key and collector.players[attacker_key]
 
 	if attacker_entry then
@@ -230,19 +476,73 @@ local function handle_stagger_anim(unit, event_index)
 	end
 end
 
+local function handle_stagger_anim_index(unit, event_index)
+	if not collector.collecting or not unit_exists(unit) or type(event_index) ~= "number" then
+		return
+	end
+
+	local breed = unit_breed(unit)
+
+	if not breed or not Breed.is_minion(breed) then
+		return
+	end
+
+	local indices = stagger_indices_for_breed(breed.name)
+
+	if not indices[event_index] then
+		return
+	end
+
+	local go_id = unit_go_id(unit)
+	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
+	local attacker_entry = attacker_key and collector.players[attacker_key]
+
+	if attacker_entry then
+		attacker_entry.stats.session_enemies_staggered = (attacker_entry.stats.session_enemies_staggered or 0) + 1
+	end
+end
+
+function collector.install_animation_event_tracker()
+	if collector._animation_event_tracker_installed then
+		return
+	end
+
+	collector._animation_event_tracker_installed = true
+
+	Unit.animation_event = function (unit, event_name, ...)
+		local event_index = original_animation_event(unit, event_name, ...)
+
+		remember_anim_index(unit, event_name, event_index)
+
+		return event_index
+	end
+end
+
 function collector.reset()
 	table.clear(collector.players)
 	table.clear(collector.player_order)
 	table.clear(collector.last_attacker_by_unit)
+	table.clear(collector.last_attacker_by_go_id)
+	table.clear(collector.last_weakspot_by_unit)
+	table.clear(collector.last_weakspot_by_go_id)
+	table.clear(collector.counted_kill_units)
+	table.clear(collector.counted_kill_go_ids)
+	table.clear(collector.pending_kills)
+	table.clear(collector.uncounted_dead_units)
 	table.clear(collector.interaction_type_by_unit)
 	table.clear(collector.stagger_indices_by_breed)
-	table.clear(collector.previous_state_by_key)
+	table.clear(collector.learned_anim_index_by_breed)
 	table.clear(collector.previous_ability_by_key)
+	table.clear(collector.finishing_humans)
+	table.clear(collector.finishing_human_set)
+	collector.local_player_key = nil
 	collector.collecting = true
+	collector.install_animation_event_tracker()
 	collector.refresh_roster()
 end
 
 function collector.stop_collecting()
+	collector.snapshot_finishing_humans()
 	collector.collecting = false
 end
 
@@ -251,14 +551,60 @@ function collector.refresh_roster()
 		return
 	end
 
-	local players = Managers.player:players()
+	remember_local_player_key()
 
-	if not players then
+	local human_players = Managers.player:human_players()
+
+	if not human_players then
 		return
 	end
 
-	for _, player in pairs(players) do
+	for _, player in pairs(human_players) do
 		ensure_player_entry(player)
+	end
+
+	if collector.collecting then
+		collector.snapshot_finishing_humans()
+	end
+end
+
+function collector.snapshot_finishing_humans()
+	if not Managers.player then
+		return
+	end
+
+	local human_players = Managers.player:human_players()
+
+	if not human_players or table.is_empty(human_players) then
+		return
+	end
+
+	remember_local_player_key()
+
+	local present = {}
+
+	for _, player in pairs(human_players) do
+		local entry = ensure_player_entry(player)
+
+		if entry then
+			present[entry.key] = true
+		end
+	end
+
+	if table.is_empty(present) then
+		return
+	end
+
+	table.clear(collector.finishing_humans)
+	table.clear(collector.finishing_human_set)
+
+	for i = 1, #collector.player_order do
+		local key = collector.player_order[i]
+
+		if present[key] then
+			collector.finishing_humans[#collector.finishing_humans + 1] = key
+			collector.finishing_human_set[key] = true
+		end
 	end
 end
 
@@ -286,24 +632,97 @@ function collector.on_attack_result(attacked_unit, attacking_unit, hit_weakspot,
 		end
 	end
 
-	if breed and Breed.is_minion(breed) then
-		collector.last_attacker_by_unit[attacked_unit] = player_key(attacking_player)
+	if attacked_unit and breed and Breed.is_minion(breed) then
+		local attacker_key = player_key(attacking_player)
+		local go_id = unit_go_id(attacked_unit)
+
+		collector.last_attacker_by_unit[attacked_unit] = attacker_key
+		collector.last_weakspot_by_unit[attacked_unit] = hit_weakspot and true or false
+
+		if go_id then
+			collector.last_attacker_by_go_id[go_id] = attacker_key
+			collector.last_weakspot_by_go_id[go_id] = hit_weakspot and true or false
+		end
 	end
 
-	if attack_result == attack_results.died and breed and Breed.is_minion(breed) then
-		add_stat(attacking_player, "session_kills", 1)
+	if attack_result == attack_results.died then
+		if breed then
+			record_kill(attacking_player, attacked_unit, breed, hit_weakspot)
+		else
+			local pending_key = player_key(attacking_player)
+			local matched_unit = nil
 
-		if breed.tags and breed.tags.special then
-			add_stat(attacking_player, "session_special_kills", 1)
+			while #collector.uncounted_dead_units > 0 and not matched_unit do
+				local dead_unit = table.remove(collector.uncounted_dead_units, 1)
+
+				if dead_unit and not kill_already_counted(dead_unit) and unit_breed(dead_unit) then
+					matched_unit = dead_unit
+				end
+			end
+
+			if matched_unit then
+				record_kill(attacking_player, matched_unit, unit_breed(matched_unit), hit_weakspot)
+			else
+				collector.pending_kills[#collector.pending_kills + 1] = {
+					player_key = pending_key,
+					hit_weakspot = hit_weakspot and true or false,
+				}
+			end
+		end
+	end
+end
+
+function collector.on_minion_dead(unit)
+	if not collector.collecting or not unit then
+		return
+	end
+
+	local breed = unit_breed(unit)
+
+	if not breed or not Breed.is_minion(breed) then
+		return
+	end
+
+	local go_id = unit_go_id(unit)
+
+	if kill_already_counted(unit) then
+		collector.last_attacker_by_unit[unit] = nil
+		collector.last_weakspot_by_unit[unit] = nil
+
+		if go_id then
+			collector.last_attacker_by_go_id[go_id] = nil
+			collector.last_weakspot_by_go_id[go_id] = nil
 		end
 
-		if breed.tags and breed.tags.elite then
-			add_stat(attacking_player, "session_elite_kills", 1)
-		end
+		return
+	end
 
-		if hit_weakspot then
-			add_stat(attacking_player, "session_weakspot_kills", 1)
-		end
+	local attacker_key = collector.last_attacker_by_unit[unit] or (go_id and collector.last_attacker_by_go_id[go_id])
+	local hit_weakspot = collector.last_weakspot_by_unit[unit]
+
+	if hit_weakspot == nil and go_id then
+		hit_weakspot = collector.last_weakspot_by_go_id[go_id]
+	end
+
+	if not attacker_key and #collector.pending_kills > 0 then
+		local pending = table.remove(collector.pending_kills, 1)
+
+		attacker_key = pending and pending.player_key
+		hit_weakspot = pending and pending.hit_weakspot
+	end
+
+	if attacker_key then
+		record_kill_by_key(attacker_key, unit, breed, hit_weakspot)
+	else
+		collector.uncounted_dead_units[#collector.uncounted_dead_units + 1] = unit
+	end
+
+	collector.last_attacker_by_unit[unit] = nil
+	collector.last_weakspot_by_unit[unit] = nil
+
+	if go_id then
+		collector.last_attacker_by_go_id[go_id] = nil
+		collector.last_weakspot_by_go_id[go_id] = nil
 	end
 end
 
@@ -316,6 +735,18 @@ function collector.on_player_blocked(player_unit)
 
 	if player then
 		add_stat(player, "session_attacks_blocked", 1)
+	end
+end
+
+function collector.on_successful_dodge_sound(player_unit, event_name)
+	if not collector.collecting or not event_name or not DODGE_SUCCESS_SOUND_EVENTS[event_name] then
+		return
+	end
+
+	local player = player_from_unit(player_unit)
+
+	if player then
+		add_stat(player, "session_attacks_dodged", 1)
 	end
 end
 
@@ -356,24 +787,82 @@ function collector.on_interaction_stopped(interactee_unit, interactor_unit, resu
 	end
 end
 
-function collector.on_minion_anim_event(unit, event_index)
-	handle_stagger_anim(unit, event_index)
+function collector.on_minion_anim_event_name(unit, event_name)
+	handle_stagger_anim_name(unit, event_name)
+end
+
+function collector.on_minion_anim_event_index(unit, event_index)
+	handle_stagger_anim_index(unit, event_index)
 end
 
 local function read_unit_component(unit, component_name)
 	local unit_data_extension = ScriptUnit.has_extension(unit, "unit_data_system")
 
-	if not unit_data_extension or not unit_data_extension.has_component or not unit_data_extension:has_component(component_name) then
+	if not unit_data_extension then
+		return nil
+	end
+
+	if unit_data_extension.has_component and not unit_data_extension:has_component(component_name) then
+		return nil
+	end
+
+	if not unit_data_extension.read_component then
 		return nil
 	end
 
 	return unit_data_extension:read_component(component_name)
 end
 
+local function ability_was_used(previous_ability, prefix, component)
+	if not component then
+		return false, 0
+	end
+
+	local charges = component.num_charges
+	local active = component.active
+	local previous_charges = previous_ability[prefix .. "_charges"]
+	local previous_active = previous_ability[prefix .. "_active"]
+	local used_by_charge = previous_charges ~= nil and charges ~= nil and charges < previous_charges
+	local used_by_active = previous_active == false and active == true
+
+	local t = Managers.time and Managers.time:time("main") or 0
+	local counted_until = previous_ability[prefix .. "_counted_until"] or 0
+
+	if t < counted_until then
+		return false, 0
+	end
+
+	if used_by_charge then
+		previous_ability[prefix .. "_counted_until"] = t + 0.2
+
+		return true, previous_charges - charges
+	end
+
+	if used_by_active then
+		previous_ability[prefix .. "_counted_until"] = t + 0.2
+
+		return true, 1
+	end
+
+	return false, 0
+end
+
+local function store_ability_state(previous_ability, prefix, component, action_name)
+	if component then
+		previous_ability[prefix .. "_charges"] = component.num_charges
+		previous_ability[prefix .. "_resource"] = component.resource
+		previous_ability[prefix .. "_active"] = component.active
+	end
+
+	if action_name ~= nil then
+		previous_ability[prefix .. "_action"] = action_name
+	end
+end
+
 local function update_player_runtime_stats(player, dt)
 	local unit = player.player_unit
 
-	if not is_alive_unit(unit) then
+	if not unit_exists(unit) then
 		return
 	end
 
@@ -384,16 +873,6 @@ local function update_player_runtime_stats(player, dt)
 	end
 
 	local key = entry.key
-	local character_state = read_unit_component(unit, "character_state")
-	local state_name = character_state and character_state.state_name
-	local previous_state = collector.previous_state_by_key[key]
-
-	if state_name == "dodging" and previous_state ~= "dodging" then
-		add_stat(player, "session_attacks_dodged", 1)
-	end
-
-	collector.previous_state_by_key[key] = state_name
-
 	local grenade_ability = read_unit_component(unit, "grenade_ability")
 	local combat_ability = read_unit_component(unit, "combat_ability")
 	local combat_ability_action = read_unit_component(unit, "combat_ability_action")
@@ -405,40 +884,24 @@ local function update_player_runtime_stats(player, dt)
 	end
 
 	if grenade_ability then
-		local charges = grenade_ability.num_charges
-		local resource = grenade_ability.resource
-		local used_by_charge = previous_ability.grenade_charges ~= nil and charges ~= nil and charges < previous_ability.grenade_charges
-		local used_by_resource = previous_ability.grenade_resource ~= nil and resource ~= nil and resource < previous_ability.grenade_resource
+		local used, amount = ability_was_used(previous_ability, "grenade", grenade_ability)
 
-		if used_by_charge then
-			add_stat(player, "session_blitzes_used", previous_ability.grenade_charges - charges)
-		elseif used_by_resource then
-			add_stat(player, "session_blitzes_used", 1)
+		if used then
+			add_stat(player, "session_blitzes_used", amount)
 		end
 
-		previous_ability.grenade_charges = charges
-		previous_ability.grenade_resource = resource
+		store_ability_state(previous_ability, "grenade", grenade_ability)
 	end
 
 	if combat_ability then
-		local charges = combat_ability.num_charges
-		local resource = combat_ability.resource
 		local action_name = combat_ability_action and combat_ability_action.current_action_name
-		local used_by_charge = previous_ability.combat_charges ~= nil and charges ~= nil and charges < previous_ability.combat_charges
-		local used_by_resource = previous_ability.combat_resource ~= nil and resource ~= nil and resource < previous_ability.combat_resource
-		local used_by_action = action_name ~= nil and action_name ~= "none" and previous_ability.combat_action ~= action_name
+		local used, amount = ability_was_used(previous_ability, "combat", combat_ability)
 
-		if used_by_charge then
-			add_stat(player, "session_abilities_used", previous_ability.combat_charges - charges)
-		elseif used_by_resource then
-			add_stat(player, "session_abilities_used", 1)
-		elseif used_by_action then
-			add_stat(player, "session_abilities_used", 1)
+		if used then
+			add_stat(player, "session_abilities_used", amount)
 		end
 
-		previous_ability.combat_charges = charges
-		previous_ability.combat_resource = resource
-		previous_ability.combat_action = action_name
+		store_ability_state(previous_ability, "combat", combat_ability, action_name)
 	end
 
 	local coherency_extension = ScriptUnit.has_extension(unit, "coherency_system")
@@ -455,24 +918,82 @@ function collector.update(dt)
 
 	collector.refresh_roster()
 
-	local players = Managers.player:players()
+	local human_players = Managers.player:human_players()
 
-	if not players then
+	if not human_players then
 		return
 	end
 
-	for _, player in pairs(players) do
+	for _, player in pairs(human_players) do
 		update_player_runtime_stats(player, dt)
 	end
 end
 
+local function session_report_participant_ids()
+	local progression = Managers.progression
+
+	if not progression or not progression.session_report_success or not progression:session_report_success() then
+		return nil
+	end
+
+	local session_report = progression:session_report()
+	local eor = session_report and session_report.eor
+	local team = eor and eor.team
+	local participants = team and team.participants
+
+	if not participants then
+		return nil
+	end
+
+	local account_ids = {}
+
+	for i = 1, #participants do
+		local participant = participants[i]
+		local account_id = participant and participant.accountId
+
+		if account_id then
+			account_ids[account_id] = true
+		end
+	end
+
+	if table.is_empty(account_ids) then
+		return nil
+	end
+
+	return account_ids
+end
+
 function collector.teammate_entries()
 	local teammates = {}
-	local local_player = Managers.player and Managers.player:local_player(1)
-	local local_key = local_player and player_key(local_player)
+	local local_key = collector.local_player_key
 
-	for i = 1, #collector.player_order do
-		local key = collector.player_order[i]
+	if not local_key then
+		remember_local_player_key()
+		local_key = collector.local_player_key
+	end
+
+	if #collector.finishing_humans == 0 then
+		collector.snapshot_finishing_humans()
+	end
+
+	local participant_ids = session_report_participant_ids()
+
+	if participant_ids then
+		for i = 1, #collector.player_order do
+			local key = collector.player_order[i]
+			local entry = collector.players[key]
+			local account_id = entry and entry.account_id
+
+			if entry and key ~= local_key and account_id and participant_ids[account_id] then
+				teammates[#teammates + 1] = entry
+			end
+		end
+
+		return teammates
+	end
+
+	for i = 1, #collector.finishing_humans do
+		local key = collector.finishing_humans[i]
 		local entry = collector.players[key]
 
 		if entry and key ~= local_key then
@@ -486,5 +1007,7 @@ end
 function collector.stat_keys()
 	return STAT_KEYS
 end
+
+collector.install_animation_event_tracker()
 
 return collector
