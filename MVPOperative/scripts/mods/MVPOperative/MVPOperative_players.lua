@@ -72,10 +72,94 @@ mod.player_from_unit = function(unit)
 	end
 
 	if Managers.player.player_by_unit then
-		return Managers.player:player_by_unit(unit)
+		local player_by_unit = Managers.player:player_by_unit(unit)
+		if player_by_unit then
+			return player_by_unit
+		end
+	end
+
+	local players = Managers.player:players()
+	if not players then
+		return nil
+	end
+
+	for _, player in pairs(players) do
+		local player_unit = player and player.player_unit
+		if player_unit then
+			local companion_spawner_extension = ScriptUnit.has_extension(player_unit, "companion_spawner_system")
+			if companion_spawner_extension and companion_spawner_extension.companion_units then
+				local companion_units = companion_spawner_extension:companion_units()
+				if companion_units then
+					for i = 1, #companion_units do
+						if companion_units[i] == unit then
+							return player
+						end
+					end
+				end
+			end
+		end
 	end
 
 	return nil
+end
+
+mod.remember_player_unit_id = function(player)
+	if not player or not player.player_unit then
+		return
+	end
+
+	local unit_spawner = Managers.state and Managers.state.unit_spawner
+	if not unit_spawner or not unit_spawner.game_object_id then
+		return
+	end
+
+	local game_object_id = unit_spawner:game_object_id(player.player_unit)
+	if not game_object_id then
+		return
+	end
+
+	if not mod.store.player_by_go_id then
+		mod.store.player_by_go_id = {}
+	end
+
+	mod.store.player_by_go_id[game_object_id] = player
+end
+
+mod.player_from_go_id = function(game_object_id)
+	if not game_object_id then
+		return nil
+	end
+
+	local unit_spawner = Managers.state and Managers.state.unit_spawner
+	if unit_spawner and unit_spawner.unit then
+		local unit = unit_spawner:unit(game_object_id)
+		local player = mod.player_from_unit(unit)
+		if player then
+			mod.remember_player_unit_id(player)
+			return player
+		end
+	end
+
+	if mod.store.player_by_go_id then
+		return mod.store.player_by_go_id[game_object_id]
+	end
+
+	return nil
+end
+
+mod.remember_all_player_unit_ids = function()
+	if not Managers.player then
+		return
+	end
+
+	local players = Managers.player:players()
+	if not players then
+		return
+	end
+
+	for _, player in pairs(players) do
+		mod.remember_player_unit_id(player)
+	end
 end
 
 mod.player_archetype_font_icon = function(player)

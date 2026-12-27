@@ -76,12 +76,31 @@ mod.reset_mission = function()
 	mod.store.mission_active = true
 end
 
-mod:hook_safe(CLASS.AttackReportManager, "add_attack_result", function(self, damage_profile, attacked_unit, attacking_unit, attack_direction, hit_world_position, hit_weakspot, damage, attack_result, attack_type, damage_efficiency, is_critical_strike)
-	if not mod:is_enabled() or not mod.is_in_mission() then
-		return
-	end
+mod:hook_require("scripts/managers/attack_report/attack_report_manager", function()
+	mod:hook_safe(CLASS.AttackReportManager, "add_attack_result", function(self, damage_profile, attacked_unit, attacking_unit, attack_direction, hit_world_position, hit_weakspot, damage, attack_result, attack_type, damage_efficiency, is_critical_strike)
+		if not mod:is_enabled() or not mod.is_in_mission() then
+			return
+		end
 
-	mod.record_attack_result(attacked_unit, attacking_unit, damage, attack_result)
+		local game_session = Managers.state and Managers.state.game_session
+		if game_session and game_session:is_server() then
+			mod.record_attack_result(attacked_unit, attacking_unit, damage, attack_result)
+		end
+	end)
+
+	mod:hook_safe(CLASS.AttackReportManager, "rpc_add_attack_result", function(self, channel_id, damage_profile_id, attacked_unit_id, attacked_unit_is_level_unit, attacking_unit_id, attack_direction, hit_world_position, hit_weakspot, damage, attack_result_id, attack_type_id, damage_efficiency_id, is_critical_strike)
+		if not mod:is_enabled() or not mod.is_in_mission() then
+			return
+		end
+
+		local unit_spawner = Managers.state and Managers.state.unit_spawner
+		local attacked_unit = attacked_unit_id and unit_spawner and unit_spawner:unit(attacked_unit_id, attacked_unit_is_level_unit) or nil
+		local attacking_unit = attacking_unit_id and unit_spawner and unit_spawner:unit(attacking_unit_id) or nil
+		local network_lookup = mod:original_require("scripts/network_lookup/network_lookup")
+		local attack_result = network_lookup and network_lookup.attack_results and network_lookup.attack_results[attack_result_id]
+
+		mod.record_attack_result(attacked_unit, attacking_unit, damage, attack_result, attacked_unit_id, attacking_unit_id, attacked_unit_is_level_unit)
+	end)
 end)
 
 mod:hook_safe(CLASS.PlayerInteracteeExtension, "started", function(self, interactor_unit)
@@ -156,5 +175,6 @@ function mod.update(dt)
 		mod.store.mission_active = true
 	end
 
+	mod.remember_all_player_unit_ids()
 	mod.update_all_player_life_states()
 end

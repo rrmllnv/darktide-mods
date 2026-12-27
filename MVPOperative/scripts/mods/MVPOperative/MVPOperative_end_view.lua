@@ -2,16 +2,39 @@ local mod = get_mod("MVPOperative")
 
 local UIWidget = mod:original_require("scripts/managers/ui/ui_widget")
 local UIFontSettings = mod:original_require("scripts/managers/ui/ui_font_settings")
-local Text = mod:original_require("scripts/utilities/ui/text")
 
+local MAX_TITLE_PANELS = 8
 local MVP_LABEL_FONT_SIZE = 32
 local MVP_LABEL_HEIGHT = 40
 local MVP_LABEL_OFFSET_Y = -62
-local TITLE_LABEL_FONT_SIZE = 24
-local TITLE_LABEL_LINE_SPACING = 1.2
-local TITLE_LABEL_LINE_HEIGHT = TITLE_LABEL_FONT_SIZE * TITLE_LABEL_LINE_SPACING
+local MVP_GAP_ABOVE_TITLES = 8
+local TITLE_ICON_FONT_SIZE = 36
+local TITLE_ICON_HEIGHT = 42
+local TITLE_NAME_FONT_SIZE = 18
+local TITLE_NAME_LINE_SPACING = 1.15
+local TITLE_NAME_LINE_HEIGHT = TITLE_NAME_FONT_SIZE * TITLE_NAME_LINE_SPACING
+local TITLE_NAME_MAX_LINES = 2
+local TITLE_PANEL_WIDTH = 128
+local TITLE_PANEL_GAP = 4
+local TITLE_ROW_GAP = 4
 local LABEL_BLOCK_BOTTOM_Y = -22
 local LABEL_WIDTH = 440
+
+local function max_title_panels()
+	if mod.TITLE_DEFINITIONS then
+		return #mod.TITLE_DEFINITIONS
+	end
+
+	return MAX_TITLE_PANELS
+end
+
+local function title_icon_id(index)
+	return "title_icon_" .. index
+end
+
+local function title_name_id(index)
+	return "title_name_" .. index
+end
 
 local function mvp_label_style()
 	local style = table.clone(UIFontSettings.body)
@@ -37,23 +60,47 @@ local function mvp_label_style()
 	return style
 end
 
-local function title_label_style()
+local function title_icon_style()
 	local style = table.clone(UIFontSettings.body)
 
-	style.font_size = TITLE_LABEL_FONT_SIZE
+	style.font_size = TITLE_ICON_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
-	style.line_spacing = TITLE_LABEL_LINE_SPACING
 	style.text_horizontal_alignment = "center"
-	style.text_vertical_alignment = "bottom"
+	style.text_vertical_alignment = "center"
 	style.horizontal_alignment = "center"
 	style.offset = {
 		0,
-		LABEL_BLOCK_BOTTOM_Y - TITLE_LABEL_LINE_HEIGHT,
+		LABEL_BLOCK_BOTTOM_Y - TITLE_ICON_HEIGHT,
 		3,
 	}
 	style.size = {
-		LABEL_WIDTH,
-		TITLE_LABEL_LINE_HEIGHT,
+		TITLE_PANEL_WIDTH,
+		TITLE_ICON_HEIGHT,
+	}
+	style.text_color = Color.gold(255, true)
+	style.default_color = Color.gold(255, true)
+	style.color = Color.gold(255, true)
+
+	return style
+end
+
+local function title_name_style()
+	local style = table.clone(UIFontSettings.body)
+
+	style.font_size = TITLE_NAME_FONT_SIZE
+	style.font_type = "proxima_nova_bold"
+	style.line_spacing = TITLE_NAME_LINE_SPACING
+	style.text_horizontal_alignment = "center"
+	style.text_vertical_alignment = "center"
+	style.horizontal_alignment = "center"
+	style.offset = {
+		0,
+		LABEL_BLOCK_BOTTOM_Y - TITLE_NAME_LINE_HEIGHT,
+		3,
+	}
+	style.size = {
+		TITLE_PANEL_WIDTH,
+		TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
 	}
 	style.text_color = Color.text_default(255, true)
 	style.default_color = Color.text_default(255, true)
@@ -94,9 +141,33 @@ local function add_label_pass(player_panel_definition, style_id, value_id, style
 	})
 end
 
-mod.install_end_view_styles = function(view_styles)
+local function install_title_panel_styles(view_styles)
 	add_label_style(view_styles, "mvp_label", mvp_label_style)
-	add_label_style(view_styles, "title_label", title_label_style)
+
+	for index = 1, max_title_panels() do
+		add_label_style(view_styles, title_icon_id(index), title_icon_style)
+		add_label_style(view_styles, title_name_id(index), title_name_style)
+	end
+end
+
+local function install_title_panel_passes(player_panel_definition, view_styles)
+	if not player_panel_definition or not view_styles then
+		return
+	end
+
+	add_label_pass(player_panel_definition, "mvp_label", "mvp_label", view_styles.mvp_label)
+
+	for index = 1, max_title_panels() do
+		local icon_id = title_icon_id(index)
+		local name_id = title_name_id(index)
+
+		add_label_pass(player_panel_definition, icon_id, icon_id, view_styles[icon_id])
+		add_label_pass(player_panel_definition, name_id, name_id, view_styles[name_id])
+	end
+end
+
+mod.install_end_view_styles = function(view_styles)
+	install_title_panel_styles(view_styles)
 end
 
 mod.install_end_view_definitions = function(definitions)
@@ -105,20 +176,17 @@ mod.install_end_view_definitions = function(definitions)
 	end
 
 	local view_styles = mod:original_require("scripts/ui/views/end_view/end_view_styles")
-	add_label_style(view_styles, "mvp_label", mvp_label_style)
-	add_label_style(view_styles, "title_label", title_label_style)
+	install_title_panel_styles(view_styles)
 
 	local victory = definitions.game_mode_condition_widget_definitions.victory
 	local defeat = definitions.game_mode_condition_widget_definitions.defeat
 
 	if victory and victory.dynamic then
-		add_label_pass(victory.dynamic.player_panel, "mvp_label", "mvp_label", view_styles.player_panel_victory.mvp_label)
-		add_label_pass(victory.dynamic.player_panel, "title_label", "title_label", view_styles.player_panel_victory.title_label)
+		install_title_panel_passes(victory.dynamic.player_panel, view_styles.player_panel_victory)
 	end
 
 	if defeat and defeat.dynamic then
-		add_label_pass(defeat.dynamic.player_panel, "mvp_label", "mvp_label", view_styles.player_panel_defeat.mvp_label)
-		add_label_pass(defeat.dynamic.player_panel, "title_label", "title_label", view_styles.player_panel_defeat.title_label)
+		install_title_panel_passes(defeat.dynamic.player_panel, view_styles.player_panel_defeat)
 	end
 end
 
@@ -216,135 +284,126 @@ mod.end_view_mvp_account_ids = function(end_view)
 	return winners
 end
 
-local function prefixed_label_text(glyph, text)
-	if glyph and glyph ~= "" then
-		return glyph .. " " .. text
-	end
+local function show_title_icons()
+	local display_mode = mod.title_display_mode()
 
-	return text
+	return display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT or display_mode == mod.TITLE_DISPLAY_MODE_ICONS_ONLY
 end
 
-local function localized_title_text(title_ids)
-	if not title_ids or #title_ids == 0 then
-		return ""
-	end
-
+local function show_title_names()
 	local display_mode = mod.title_display_mode()
-	local localized_titles = {}
 
-	if display_mode == mod.TITLE_DISPLAY_MODE_ICONS_ONLY then
-		for i = 1, #title_ids do
-			local glyph = mod.title_icon_glyph_for_title(title_ids[i])
-			if glyph ~= "" then
-				localized_titles[#localized_titles + 1] = glyph
-			end
-		end
-
-		return table.concat(localized_titles, " ")
-	end
-
-	for i = 1, #title_ids do
-		local title_text = mod:localize(title_ids[i])
-		if display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
-			title_text = prefixed_label_text(mod.title_icon_glyph_for_title(title_ids[i]), title_text)
-		end
-
-		localized_titles[i] = title_text
-	end
-
-	return table.concat(localized_titles, "\n")
+	return display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT or display_mode == mod.TITLE_DISPLAY_MODE_TEXT_ONLY
 end
 
 local function localized_mvp_text()
-	local mvp_text = mod:localize("end_view_mvp_label")
-	if mod.title_display_mode() == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
-		return prefixed_label_text(mod.title_icon_glyph_for_setting("title_icon_mvp"), mvp_text)
-	end
-
-	return mvp_text
+	return mod:localize("end_view_mvp_label")
 end
 
-local function title_layout_line_count(title_ids, title_text)
-	if not title_ids or #title_ids == 0 or not title_text or title_text == "" then
-		return 0
+local function wrap_title_name(title_text)
+	if not title_text or title_text == "" then
+		return "", 0
 	end
 
-	if mod.title_display_mode() == mod.TITLE_DISPLAY_MODE_ICONS_ONLY then
-		return 1
+	local words = {}
+	for word in string.gmatch(title_text, "[^%s]+") do
+		words[#words + 1] = word
 	end
 
-	return #title_ids
+	if #words <= 1 then
+		return title_text, 1
+	end
+
+	local second_line = words[2]
+	for i = 3, #words do
+		second_line = second_line .. " " .. words[i]
+	end
+
+	return words[1] .. "\n" .. second_line, TITLE_NAME_MAX_LINES
 end
 
-local function measure_label_width(ui_renderer, style, text)
-	if not ui_renderer or not style or not text or text == "" then
-		return 0
+local function title_grid_slots(title_count)
+	local slots = {}
+	local next_index = 1
+	local row_index = 1
+
+	if title_count <= 0 then
+		return slots, 0
 	end
 
-	local text_width = Text.text_width(ui_renderer, text, style)
-	if not text_width then
-		return 0
+	if title_count % 2 == 1 then
+		slots[1] = {
+			column = "center",
+			row = 1,
+		}
+		next_index = 2
+		row_index = 2
 	end
 
-	return text_width
-end
+	while next_index <= title_count do
+		slots[next_index] = {
+			column = "left",
+			row = row_index,
+		}
+		next_index = next_index + 1
 
-local function icon_prefix_width(ui_renderer, style, glyph)
-	if not glyph or glyph == "" then
-		return 0
-	end
-
-	return measure_label_width(ui_renderer, style, glyph .. " ")
-end
-
-local function max_title_icon_prefix_width(ui_renderer, style, title_ids)
-	if mod.title_display_mode() ~= mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
-		return 0
-	end
-
-	if not title_ids or #title_ids == 0 then
-		return 0
-	end
-
-	local max_prefix_width = 0
-
-	for i = 1, #title_ids do
-		local prefix_width = icon_prefix_width(ui_renderer, style, mod.title_icon_glyph_for_title(title_ids[i]))
-		if prefix_width > max_prefix_width then
-			max_prefix_width = prefix_width
+		if next_index <= title_count then
+			slots[next_index] = {
+				column = "right",
+				row = row_index,
+			}
+			next_index = next_index + 1
 		end
+
+		row_index = row_index + 1
 	end
 
-	return max_prefix_width
+	return slots, row_index - 1
 end
 
-local function mvp_icon_prefix_width(ui_renderer, style, has_mvp)
-	if not has_mvp then
-		return 0
+local function panel_offset_x(column)
+	local half_span = (TITLE_PANEL_WIDTH + TITLE_PANEL_GAP) / 2
+
+	if column == "left" then
+		return -half_span
 	end
 
-	if mod.title_display_mode() ~= mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
-		return 0
+	if column == "right" then
+		return half_span
 	end
 
-	return icon_prefix_width(ui_renderer, style, mod.title_icon_glyph_for_setting("title_icon_mvp"))
+	return 0
 end
 
-local function icon_center_shift(prefix_width)
-	if not prefix_width or prefix_width <= 0 then
-		return 0
+local function title_panel_height(name_line_count)
+	local height = 0
+
+	if show_title_icons() then
+		height = height + TITLE_ICON_HEIGHT
 	end
 
-	return -prefix_width / 2
+	if show_title_names() then
+		local used_lines = name_line_count
+		if used_lines < 1 then
+			used_lines = 1
+		end
+
+		height = height + used_lines * TITLE_NAME_LINE_HEIGHT
+	end
+
+	if height <= 0 then
+		height = TITLE_NAME_LINE_HEIGHT
+	end
+
+	return height
 end
 
 local function apply_title_color(widget)
-	if not widget or not widget.style or not widget.style.title_label then
+	if not widget or not widget.style then
 		return
 	end
 
 	local character_name_style = widget.style.character_name
-	local title_style = widget.style.title_label
 	local source_color = nil
 
 	if character_name_style and character_name_style.text_color then
@@ -353,30 +412,112 @@ local function apply_title_color(widget)
 		source_color = Color.text_default(255, true)
 	end
 
-	title_style.text_color = table.clone(source_color)
-	title_style.default_color = table.clone(source_color)
+	for index = 1, max_title_panels() do
+		local title_style = widget.style[title_name_id(index)]
+		if title_style then
+			title_style.text_color = table.clone(source_color)
+			title_style.default_color = table.clone(source_color)
+		end
+	end
 end
 
-local function apply_label_layout(widget, has_mvp, title_count, title_icon_prefix_width, mvp_icon_prefix_width)
+local function clear_title_panels(widget)
+	if not widget or not widget.content or not widget.style then
+		return
+	end
+
+	for index = 1, max_title_panels() do
+		local icon_id = title_icon_id(index)
+		local name_id = title_name_id(index)
+
+		widget.content[icon_id] = ""
+		widget.content[name_id] = ""
+
+		if widget.style[icon_id] then
+			widget.style[icon_id].offset[1] = 0
+			widget.style[icon_id].offset[2] = LABEL_BLOCK_BOTTOM_Y - TITLE_ICON_HEIGHT
+		end
+
+		if widget.style[name_id] then
+			widget.style[name_id].offset[1] = 0
+			widget.style[name_id].offset[2] = LABEL_BLOCK_BOTTOM_Y - TITLE_NAME_LINE_HEIGHT
+			widget.style[name_id].size[2] = TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES
+		end
+	end
+end
+
+local function apply_title_panel_layout(widget, title_panels, has_mvp)
 	if not widget or not widget.style then
 		return
 	end
 
-	local mvp_style = widget.style.mvp_label
-	local title_style = widget.style.title_label
-	local title_block_height = title_count * TITLE_LABEL_LINE_HEIGHT
+	local title_count = title_panels and #title_panels or 0
+	local slots, row_count = title_grid_slots(title_count)
+	local row_name_lines = {}
+	local row_heights = {}
+	local title_block_top = LABEL_BLOCK_BOTTOM_Y
 
-	if title_style then
-		title_style.size[2] = math.max(title_block_height, TITLE_LABEL_LINE_HEIGHT)
-		title_style.offset[1] = icon_center_shift(title_icon_prefix_width)
-		title_style.offset[2] = LABEL_BLOCK_BOTTOM_Y - title_style.size[2]
+	for row = 1, row_count do
+		row_name_lines[row] = 1
 	end
 
+	for index = 1, title_count do
+		local slot = slots[index]
+		local panel = title_panels[index]
+		if slot and panel and panel.name_line_count and panel.name_line_count > row_name_lines[slot.row] then
+			row_name_lines[slot.row] = panel.name_line_count
+		end
+	end
+
+	for row = 1, row_count do
+		row_heights[row] = title_panel_height(row_name_lines[row])
+	end
+
+	local current_bottom = LABEL_BLOCK_BOTTOM_Y
+	for row = row_count, 1, -1 do
+		local row_height = row_heights[row]
+		local row_top = current_bottom - row_height
+
+		for index = 1, title_count do
+			local slot = slots[index]
+			if slot and slot.row == row then
+				local icon_style = widget.style[title_icon_id(index)]
+				local name_style = widget.style[title_name_id(index)]
+				local offset_x = panel_offset_x(slot.column)
+				local name_line_count = title_panels[index].name_line_count or 1
+				local name_height = name_line_count * TITLE_NAME_LINE_HEIGHT
+
+				if icon_style then
+					icon_style.offset[1] = offset_x
+					icon_style.offset[2] = row_top
+					icon_style.size[1] = TITLE_PANEL_WIDTH
+					icon_style.size[2] = TITLE_ICON_HEIGHT
+				end
+
+				if name_style then
+					name_style.offset[1] = offset_x
+					name_style.size[1] = TITLE_PANEL_WIDTH
+					name_style.size[2] = name_height
+
+					if show_title_icons() then
+						name_style.offset[2] = row_top + TITLE_ICON_HEIGHT
+					else
+						name_style.offset[2] = row_top
+					end
+				end
+			end
+		end
+
+		current_bottom = row_top - TITLE_ROW_GAP
+		title_block_top = row_top
+	end
+
+	local mvp_style = widget.style.mvp_label
 	if mvp_style then
-		mvp_style.offset[1] = icon_center_shift(mvp_icon_prefix_width)
+		mvp_style.offset[1] = 0
 
 		if has_mvp and title_count > 0 then
-			mvp_style.offset[2] = MVP_LABEL_OFFSET_Y - title_block_height
+			mvp_style.offset[2] = title_block_top - MVP_LABEL_HEIGHT - MVP_GAP_ABOVE_TITLES
 		else
 			mvp_style.offset[2] = MVP_LABEL_OFFSET_Y
 		end
@@ -389,8 +530,8 @@ mod.clear_end_view_widget_labels = function(widget)
 	end
 
 	widget.content.mvp_label = ""
-	widget.content.title_label = ""
-	apply_label_layout(widget, false, 0, 0, 0)
+	clear_title_panels(widget)
+	apply_title_panel_layout(widget, {}, false)
 end
 
 mod.apply_end_view_player_labels = function(end_view, widget, player_info)
@@ -415,30 +556,40 @@ mod.apply_end_view_player_labels = function(end_view, widget, player_info)
 	local titles_by_account = mod._end_view_titles_by_account or {}
 	local title_ids = titles_by_account[account_id] or {}
 	local has_mvp = winners[account_id] == true
-	local title_text = localized_title_text(title_ids)
-	local title_count = title_layout_line_count(title_ids, title_text)
+	local title_panels = {}
+	local panel_limit = math.min(#title_ids, max_title_panels())
 
 	if has_mvp then
 		widget.content.mvp_label = localized_mvp_text()
 	end
 
-	if title_count > 0 then
-		widget.content.title_label = title_text
+	for index = 1, panel_limit do
+		local title_id = title_ids[index]
+		local icon_id = title_icon_id(index)
+		local name_id = title_name_id(index)
+		local glyph = ""
+		local title_name = ""
+		local wrapped_name = ""
+		local name_line_count = 0
+
+		if show_title_icons() then
+			glyph = mod.title_icon_glyph_for_title(title_id) or ""
+		end
+
+		if show_title_names() then
+			title_name = mod:localize(title_id)
+			wrapped_name, name_line_count = wrap_title_name(title_name)
+		end
+
+		widget.content[icon_id] = glyph
+		widget.content[name_id] = wrapped_name
+		title_panels[index] = {
+			title_id = title_id,
+			name_line_count = name_line_count,
+		}
 	end
 
-	local ui_renderer = end_view and end_view._ui_renderer
-	local title_icon_prefix_width = 0
-	local mvp_prefix_width = 0
-
-	if title_count > 0 then
-		title_icon_prefix_width = max_title_icon_prefix_width(ui_renderer, widget.style.title_label, title_ids)
-	end
-
-	if has_mvp then
-		mvp_prefix_width = mvp_icon_prefix_width(ui_renderer, widget.style.mvp_label, has_mvp)
-	end
-
-	apply_label_layout(widget, has_mvp, title_count, title_icon_prefix_width, mvp_prefix_width)
+	apply_title_panel_layout(widget, title_panels, has_mvp)
 end
 
 mod.refresh_end_view_labels = function(end_view, force_refresh)

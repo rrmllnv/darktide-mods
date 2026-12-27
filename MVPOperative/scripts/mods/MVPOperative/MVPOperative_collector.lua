@@ -58,6 +58,8 @@ mod.reset_store = function()
 		},
 		help_stamp = {},
 		interaction_cache = {},
+		player_by_go_id = {},
+		breed_by_go_id = {},
 		mission_active = false,
 		collection_started = false,
 	}
@@ -167,8 +169,55 @@ mod.effective_damage_for_hit = function(unit, damage, attack_result)
 	return effective_damage
 end
 
-mod.resolve_damage_source = function(attacking_unit)
+mod.unit_from_go_id = function(game_object_id, is_level_unit)
+	local unit_spawner = Managers.state and Managers.state.unit_spawner
+	if not game_object_id or not unit_spawner or not unit_spawner.unit then
+		return nil
+	end
+
+	return unit_spawner:unit(game_object_id, is_level_unit)
+end
+
+mod.remember_breed_by_go_id = function(unit, game_object_id, breed)
+	breed = breed or mod.breed_from_unit(unit)
+	if not game_object_id and unit then
+		local unit_spawner = Managers.state and Managers.state.unit_spawner
+		if unit_spawner and unit_spawner.game_object_id then
+			game_object_id = unit_spawner:game_object_id(unit)
+		end
+	end
+
+	if game_object_id and breed then
+		if not mod.store.breed_by_go_id then
+			mod.store.breed_by_go_id = {}
+		end
+
+		mod.store.breed_by_go_id[game_object_id] = breed
+	end
+
+	return breed, game_object_id
+end
+
+mod.breed_from_unit_or_go_id = function(unit, game_object_id)
+	local breed = mod.breed_from_unit(unit)
+	if breed then
+		mod.remember_breed_by_go_id(unit, game_object_id, breed)
+		return breed
+	end
+
+	if game_object_id and mod.store.breed_by_go_id then
+		return mod.store.breed_by_go_id[game_object_id]
+	end
+
+	return nil
+end
+
+mod.resolve_damage_source = function(attacking_unit, attacking_unit_id)
 	local player = mod.player_from_unit(attacking_unit)
+	if not player and attacking_unit_id then
+		player = mod.player_from_go_id(attacking_unit_id)
+	end
+
 	if player then
 		if mod.is_real_player(player) then
 			return "player", mod.player_account_id(player), player
@@ -224,13 +273,13 @@ local function add_source_damage(enemy, source_kind, source_id, effective_damage
 	enemy.d_total = enemy.d_players + enemy.damage_bots + enemy.damage_environment + enemy.damage_other
 end
 
-mod.record_hud_damage = function(attacking_unit, damage)
+mod.record_hud_damage = function(attacking_unit, damage, attacking_unit_id)
 	damage = tonumber(damage) or 0
 	if damage <= 0 then
 		return
 	end
 
-	local source_kind, _, source_player = mod.resolve_damage_source(attacking_unit)
+	local source_kind, _, source_player = mod.resolve_damage_source(attacking_unit, attacking_unit_id)
 	if source_kind ~= "player" or not source_player then
 		return
 	end
@@ -244,14 +293,22 @@ mod.record_hud_damage = function(attacking_unit, damage)
 	mark_collection_started()
 end
 
-mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attack_result)
-	mod.record_hud_damage(attacking_unit, damage)
+mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attack_result, attacked_unit_id, attacking_unit_id, attacked_unit_is_level_unit)
+	if not attacked_unit and attacked_unit_id then
+		attacked_unit = mod.unit_from_go_id(attacked_unit_id, attacked_unit_is_level_unit)
+	end
+
+	if not attacking_unit and attacking_unit_id then
+		attacking_unit = mod.unit_from_go_id(attacking_unit_id)
+	end
+
+	mod.record_hud_damage(attacking_unit, damage, attacking_unit_id)
 
 	if attack_result ~= "damaged" and attack_result ~= "died" then
 		return
 	end
 
-	local breed = mod.breed_from_unit(attacked_unit)
+	local breed = mod.breed_from_unit_or_go_id(attacked_unit, attacked_unit_id)
 	if not mod.is_minion_breed(breed) then
 		return
 	end
@@ -259,8 +316,13 @@ mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attac
 	mark_collection_started()
 
 	local category = mod.classify_breed(breed)
-	local effective_damage = mod.effective_damage_for_hit(attacked_unit, damage, attack_result)
-	local source_kind, source_id, source_player = mod.resolve_damage_source(attacking_unit)
+	local effective_damage = 0
+	if attacked_unit then
+		effective_damage = mod.effective_damage_for_hit(attacked_unit, damage, attack_result)
+	else
+		effective_damage = tonumber(damage) or 0
+	end
+	local source_kind, source_id, source_player = mod.resolve_damage_source(attacking_unit, attacking_unit_id)
 
 	if source_kind == "player" and source_player then
 		local player_record = mod.ensure_player(source_player)
@@ -273,14 +335,18 @@ mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attac
 	end
 
 	if attack_result == "died" then
-		mod.record_total_kill(attacked_unit, source_kind, source_id, source_player)
+		mod.record_total_kill(attacked_unit, source_kind, source_id, source_player, attacked_unit_id)
 	end
 
 	if attack_result == "died" and mod.is_horde_breed(breed) then
-		mod.record_horde_kill(attacked_unit, source_kind, source_id, source_player)
+		mod.record_horde_kill(attacked_unit, source_kind, source_id, source_player, attacked_unit_id)
 	end
 
 	if category == "lesser" then
+		return
+	end
+
+	if not attacked_unit then
 		return
 	end
 
@@ -322,8 +388,9 @@ mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attac
 	end
 end
 
-mod.record_total_kill = function(attacked_unit, source_kind, source_id, source_player)
-	if not attacked_unit then
+mod.record_total_kill = function(attacked_unit, source_kind, source_id, source_player, attacked_unit_id)
+	local kill_key = attacked_unit or attacked_unit_id
+	if not kill_key then
 		return
 	end
 
@@ -331,11 +398,17 @@ mod.record_total_kill = function(attacked_unit, source_kind, source_id, source_p
 		mod.store.killed_units = {}
 	end
 
-	if mod.store.killed_units[attacked_unit] then
+	if mod.store.killed_units[kill_key] then
 		return
 	end
 
-	mod.store.killed_units[attacked_unit] = true
+	mod.store.killed_units[kill_key] = true
+	if attacked_unit then
+		mod.store.killed_units[attacked_unit] = true
+	end
+	if attacked_unit_id then
+		mod.store.killed_units[attacked_unit_id] = true
+	end
 
 	if source_kind ~= "player" or not source_id then
 		return
@@ -355,8 +428,9 @@ mod.record_total_kill = function(attacked_unit, source_kind, source_id, source_p
 	killer_record.total_kills = (killer_record.total_kills or 0) + 1
 end
 
-mod.record_horde_kill = function(attacked_unit, source_kind, source_id, source_player)
-	if not attacked_unit then
+mod.record_horde_kill = function(attacked_unit, source_kind, source_id, source_player, attacked_unit_id)
+	local kill_key = attacked_unit or attacked_unit_id
+	if not kill_key then
 		return
 	end
 
@@ -364,11 +438,17 @@ mod.record_horde_kill = function(attacked_unit, source_kind, source_id, source_p
 		mod.store.killed_horde = {}
 	end
 
-	if mod.store.killed_horde[attacked_unit] then
+	if mod.store.killed_horde[kill_key] then
 		return
 	end
 
-	mod.store.killed_horde[attacked_unit] = true
+	mod.store.killed_horde[kill_key] = true
+	if attacked_unit then
+		mod.store.killed_horde[attacked_unit] = true
+	end
+	if attacked_unit_id then
+		mod.store.killed_horde[attacked_unit_id] = true
+	end
 
 	if source_kind ~= "player" or not source_id then
 		return
