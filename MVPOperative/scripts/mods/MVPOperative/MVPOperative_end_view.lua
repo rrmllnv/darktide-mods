@@ -10,14 +10,14 @@ local TITLE_LABEL_FONT_SIZE = 24
 local TITLE_LABEL_LINE_SPACING = 1.2
 local TITLE_LABEL_LINE_HEIGHT = TITLE_LABEL_FONT_SIZE * TITLE_LABEL_LINE_SPACING
 local LABEL_BLOCK_BOTTOM_Y = -22
-local LABEL_WIDTH = 440
+local LABEL_WIDTH = 280
 
 local function mvp_label_style()
 	local style = table.clone(UIFontSettings.body)
 
 	style.font_size = MVP_LABEL_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
-	style.text_horizontal_alignment = "center"
+	style.text_horizontal_alignment = "left"
 	style.text_vertical_alignment = "center"
 	style.horizontal_alignment = "center"
 	style.offset = {
@@ -42,7 +42,7 @@ local function title_label_style()
 	style.font_size = TITLE_LABEL_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
 	style.line_spacing = TITLE_LABEL_LINE_SPACING
-	style.text_horizontal_alignment = "center"
+	style.text_horizontal_alignment = "left"
 	style.text_vertical_alignment = "bottom"
 	style.horizontal_alignment = "center"
 	style.offset = {
@@ -65,11 +65,11 @@ local function add_label_style(view_styles, style_id, style_factory)
 		return
 	end
 
-	if view_styles.player_panel_victory and not view_styles.player_panel_victory[style_id] then
+	if view_styles.player_panel_victory then
 		view_styles.player_panel_victory[style_id] = style_factory()
 	end
 
-	if view_styles.player_panel_defeat and not view_styles.player_panel_defeat[style_id] then
+	if view_styles.player_panel_defeat then
 		view_styles.player_panel_defeat[style_id] = style_factory()
 	end
 end
@@ -80,6 +80,7 @@ local function add_label_pass(player_panel_definition, style_id, value_id, style
 	end
 
 	if player_panel_definition.style and player_panel_definition.style[style_id] then
+		player_panel_definition.style[style_id] = style
 		return
 	end
 
