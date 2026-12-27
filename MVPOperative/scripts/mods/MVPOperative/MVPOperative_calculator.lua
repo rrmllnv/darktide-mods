@@ -347,7 +347,7 @@ mod.hud_rows = function()
 	local players = mod.human_players()
 	for i = 1, #players do
 		local player = players[i]
-		if mod.is_player_alive_for_hud(player) then
+		if mod.is_player_in_mission(player) then
 			local account_id = mod.player_account_id(player)
 			local player_result = results.players[account_id]
 			if not player_result then

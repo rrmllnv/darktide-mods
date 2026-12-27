@@ -138,6 +138,10 @@ mod.player_character_state = function(player)
 	return unit_data_extension:read_component("character_state")
 end
 
+mod.is_player_in_mission = function(player)
+	return mod.is_real_player(player)
+end
+
 mod.is_player_present = function(player)
 	if not mod.is_real_player(player) then
 		return false
@@ -154,7 +158,7 @@ mod.is_player_present = function(player)
 	return true
 end
 
-mod.is_player_alive_for_hud = function(player)
+mod.is_player_alive_for_mvp = function(player)
 	if not mod.is_player_present(player) then
 		return false
 	end
@@ -173,10 +177,6 @@ mod.is_player_alive_for_hud = function(player)
 	end
 
 	return true
-end
-
-mod.is_player_alive_for_mvp = function(player)
-	return mod.is_player_alive_for_hud(player)
 end
 
 mod.human_players = function()

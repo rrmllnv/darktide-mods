@@ -184,6 +184,10 @@ local function cached_font_icon(account_id, player)
 		return cached.font_icon
 	end
 
+	if (not font_icon or font_icon == "") and cached and cached.font_icon and cached.font_icon ~= "" then
+		return cached.font_icon
+	end
+
 	mod._hud_icon_cache[account_id] = {
 		archetype_name = archetype_name,
 		font_icon = font_icon,
