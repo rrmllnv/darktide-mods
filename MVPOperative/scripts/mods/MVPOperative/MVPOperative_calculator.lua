@@ -87,6 +87,7 @@ mod.recalculate = function()
 			account_id = account_id,
 			name = player_record.name,
 			total_damage = player_record.total_damage or 0,
+			hud_damage = player_record.hud_damage or 0,
 			boss_damage = player_record.boss_damage or 0,
 			kills_disabler = player_record.kills_disabler or 0,
 			kills_special = player_record.kills_special or 0,
@@ -362,6 +363,7 @@ mod.hud_rows = function()
 					name = mod.player_display_name(player),
 					final_score = player_result.final_score,
 					total_damage = player_result.total_damage,
+					hud_damage = player_result.hud_damage or 0,
 					total_kills = player_result.total_kills or 0,
 					damage_share = player_result.damage_share,
 					revives = player_result.revives,
@@ -393,7 +395,7 @@ mod.hud_rows = function()
 		end
 
 		row.kills_text = mod.format_compact_number(row.total_kills)
-		row.damage_text = mod.format_compact_number(math.floor(row.total_damage + 0.0))
+		row.damage_text = mod.format_compact_number(math.floor((row.hud_damage or 0) + 0.0))
 	end
 
 	return rows, results

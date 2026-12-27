@@ -9,6 +9,7 @@ local function new_player_record(account_id, name)
 		account_id = account_id,
 		name = name or account_id,
 		total_damage = 0,
+		hud_damage = 0,
 		boss_damage = 0,
 		kills_disabler = 0,
 		kills_special = 0,
@@ -223,7 +224,29 @@ local function add_source_damage(enemy, source_kind, source_id, effective_damage
 	enemy.d_total = enemy.d_players + enemy.damage_bots + enemy.damage_environment + enemy.damage_other
 end
 
+mod.record_hud_damage = function(attacking_unit, damage)
+	damage = tonumber(damage) or 0
+	if damage <= 0 then
+		return
+	end
+
+	local source_kind, _, source_player = mod.resolve_damage_source(attacking_unit)
+	if source_kind ~= "player" or not source_player then
+		return
+	end
+
+	local player_record = mod.ensure_player(source_player)
+	if not player_record then
+		return
+	end
+
+	player_record.hud_damage = (player_record.hud_damage or 0) + damage
+	mark_collection_started()
+end
+
 mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attack_result)
+	mod.record_hud_damage(attacking_unit, damage)
+
 	if attack_result ~= "damaged" and attack_result ~= "died" then
 		return
 	end
