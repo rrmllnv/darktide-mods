@@ -67,4 +67,8 @@ return {
 		en = "DAMAGE",
 		ru = "УРОН",
 	},
+	end_view_mvp_label = {
+		en = "MVP",
+		ru = "MVP",
+	},
 }

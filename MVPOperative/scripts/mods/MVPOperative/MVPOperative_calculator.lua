@@ -241,6 +241,20 @@ mod.all_positive_categories_disabled = function(settings)
 		and settings.weight_support <= 0
 end
 
+mod.player_finished_alive = function(account_id)
+	local record = mod.store.players[account_id]
+	if record and (record.last_state_name == "dead" or record.last_state_name == "hogtied") then
+		return false
+	end
+
+	local player = mod.player_by_account_id(account_id)
+	if player and player.player_unit then
+		return mod.is_player_alive_for_mvp(player)
+	end
+
+	return record ~= nil
+end
+
 mod.eligible_mvp_players = function(results)
 	results = results or mod.recalculate()
 	local eligible = {}
@@ -248,8 +262,7 @@ mod.eligible_mvp_players = function(results)
 
 	for account_id, player_result in pairs(results.players) do
 		real_participants = real_participants + 1
-		local player = mod.player_by_account_id(account_id)
-		if player and mod.is_player_alive_for_mvp(player) then
+		if mod.player_finished_alive(account_id) then
 			eligible[#eligible + 1] = player_result
 		end
 	end

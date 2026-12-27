@@ -5,6 +5,27 @@ mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_breeds")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_players")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_collector")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_calculator")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_end_view")
+
+mod:hook_require("scripts/ui/views/end_view/end_view_styles", function(view_styles)
+	mod.install_end_view_styles(view_styles)
+end)
+
+mod:hook_require("scripts/ui/views/end_view/end_view_definitions", function(definitions)
+	mod.install_end_view_definitions(definitions)
+end)
+
+mod:hook_require("scripts/ui/views/end_view/end_view", function()
+	mod:hook_safe(CLASS.EndView, "on_enter", function(self)
+		mod._end_view_mvp_account_ids = nil
+	end)
+
+	mod:hook(CLASS.EndView, "_create_player_widget", function(func, self, player_info, slot, more_than_one_party)
+		local widget = func(self, player_info, slot, more_than_one_party)
+		mod.apply_end_view_mvp_label(self, widget, player_info)
+		return widget
+	end)
+end)
 
 mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative")
 mod:register_hud_element({
