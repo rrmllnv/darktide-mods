@@ -2,6 +2,7 @@ local mod = get_mod("MVPOperative")
 
 local UIWidget = mod:original_require("scripts/managers/ui/ui_widget")
 local UIFontSettings = mod:original_require("scripts/managers/ui/ui_font_settings")
+local Text = mod:original_require("scripts/utilities/ui/text")
 
 local MVP_LABEL_FONT_SIZE = 32
 local MVP_LABEL_HEIGHT = 40
@@ -10,14 +11,14 @@ local TITLE_LABEL_FONT_SIZE = 24
 local TITLE_LABEL_LINE_SPACING = 1.2
 local TITLE_LABEL_LINE_HEIGHT = TITLE_LABEL_FONT_SIZE * TITLE_LABEL_LINE_SPACING
 local LABEL_BLOCK_BOTTOM_Y = -22
-local LABEL_WIDTH = 280
+local LABEL_WIDTH = 440
 
 local function mvp_label_style()
 	local style = table.clone(UIFontSettings.body)
 
 	style.font_size = MVP_LABEL_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
-	style.text_horizontal_alignment = "left"
+	style.text_horizontal_alignment = "center"
 	style.text_vertical_alignment = "center"
 	style.horizontal_alignment = "center"
 	style.offset = {
@@ -42,7 +43,7 @@ local function title_label_style()
 	style.font_size = TITLE_LABEL_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
 	style.line_spacing = TITLE_LABEL_LINE_SPACING
-	style.text_horizontal_alignment = "left"
+	style.text_horizontal_alignment = "center"
 	style.text_vertical_alignment = "bottom"
 	style.horizontal_alignment = "center"
 	style.offset = {
@@ -275,6 +276,68 @@ local function title_layout_line_count(title_ids, title_text)
 	return #title_ids
 end
 
+local function measure_label_width(ui_renderer, style, text)
+	if not ui_renderer or not style or not text or text == "" then
+		return 0
+	end
+
+	local text_width = Text.text_width(ui_renderer, text, style)
+	if not text_width then
+		return 0
+	end
+
+	return text_width
+end
+
+local function icon_prefix_width(ui_renderer, style, glyph)
+	if not glyph or glyph == "" then
+		return 0
+	end
+
+	return measure_label_width(ui_renderer, style, glyph .. " ")
+end
+
+local function max_title_icon_prefix_width(ui_renderer, style, title_ids)
+	if mod.title_display_mode() ~= mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
+		return 0
+	end
+
+	if not title_ids or #title_ids == 0 then
+		return 0
+	end
+
+	local max_prefix_width = 0
+
+	for i = 1, #title_ids do
+		local prefix_width = icon_prefix_width(ui_renderer, style, mod.title_icon_glyph_for_title(title_ids[i]))
+		if prefix_width > max_prefix_width then
+			max_prefix_width = prefix_width
+		end
+	end
+
+	return max_prefix_width
+end
+
+local function mvp_icon_prefix_width(ui_renderer, style, has_mvp)
+	if not has_mvp then
+		return 0
+	end
+
+	if mod.title_display_mode() ~= mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
+		return 0
+	end
+
+	return icon_prefix_width(ui_renderer, style, mod.title_icon_glyph_for_setting("title_icon_mvp"))
+end
+
+local function icon_center_shift(prefix_width)
+	if not prefix_width or prefix_width <= 0 then
+		return 0
+	end
+
+	return -prefix_width / 2
+end
+
 local function apply_title_color(widget)
 	if not widget or not widget.style or not widget.style.title_label then
 		return
@@ -294,7 +357,7 @@ local function apply_title_color(widget)
 	title_style.default_color = table.clone(source_color)
 end
 
-local function apply_label_layout(widget, has_mvp, title_count)
+local function apply_label_layout(widget, has_mvp, title_count, title_icon_prefix_width, mvp_icon_prefix_width)
 	if not widget or not widget.style then
 		return
 	end
@@ -305,10 +368,13 @@ local function apply_label_layout(widget, has_mvp, title_count)
 
 	if title_style then
 		title_style.size[2] = math.max(title_block_height, TITLE_LABEL_LINE_HEIGHT)
+		title_style.offset[1] = icon_center_shift(title_icon_prefix_width)
 		title_style.offset[2] = LABEL_BLOCK_BOTTOM_Y - title_style.size[2]
 	end
 
 	if mvp_style then
+		mvp_style.offset[1] = icon_center_shift(mvp_icon_prefix_width)
+
 		if has_mvp and title_count > 0 then
 			mvp_style.offset[2] = MVP_LABEL_OFFSET_Y - title_block_height
 		else
@@ -324,7 +390,7 @@ mod.clear_end_view_widget_labels = function(widget)
 
 	widget.content.mvp_label = ""
 	widget.content.title_label = ""
-	apply_label_layout(widget, false, 0)
+	apply_label_layout(widget, false, 0, 0, 0)
 end
 
 mod.apply_end_view_player_labels = function(end_view, widget, player_info)
@@ -360,7 +426,19 @@ mod.apply_end_view_player_labels = function(end_view, widget, player_info)
 		widget.content.title_label = title_text
 	end
 
-	apply_label_layout(widget, has_mvp, title_count)
+	local ui_renderer = end_view and end_view._ui_renderer
+	local title_icon_prefix_width = 0
+	local mvp_prefix_width = 0
+
+	if title_count > 0 then
+		title_icon_prefix_width = max_title_icon_prefix_width(ui_renderer, widget.style.title_label, title_ids)
+	end
+
+	if has_mvp then
+		mvp_prefix_width = mvp_icon_prefix_width(ui_renderer, widget.style.mvp_label, has_mvp)
+	end
+
+	apply_label_layout(widget, has_mvp, title_count, title_icon_prefix_width, mvp_prefix_width)
 end
 
 mod.refresh_end_view_labels = function(end_view, force_refresh)
