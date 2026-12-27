@@ -56,6 +56,27 @@ mod:register_hud_element({
 	},
 })
 
+mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_title_preview")
+mod:register_hud_element({
+	class_name = "HudElementMvpTitlePreview",
+	filename = "MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_title_preview",
+	use_hud_scale = false,
+	visibility_groups = {
+		"alive",
+		"tactical_overlay",
+	},
+})
+
+mod:hook_require("scripts/managers/ui/ui_hud", function()
+	mod:hook(CLASS.UIHud, "draw", function(func, self, dt, t, input_service)
+		if mod.place_title_preview_under_tactical_overlay then
+			mod.place_title_preview_under_tactical_overlay(self)
+		end
+
+		return func(self, dt, t, input_service)
+	end)
+end)
+
 mod.is_in_hub = function()
 	if not Managers.state or not Managers.state.game_mode then
 		return false
