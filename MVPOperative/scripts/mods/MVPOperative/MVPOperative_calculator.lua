@@ -92,6 +92,7 @@ mod.recalculate = function()
 			kills_special = player_record.kills_special or 0,
 			kills_elite = player_record.kills_elite or 0,
 			kills_horde = player_record.kills_horde or 0,
+			total_kills = player_record.total_kills or 0,
 			revives = player_record.revives or 0,
 			rescues = player_record.rescues or 0,
 			support = (player_record.revives or 0) + (player_record.rescues or 0),
@@ -361,10 +362,12 @@ mod.hud_rows = function()
 					name = mod.player_display_name(player),
 					final_score = player_result.final_score,
 					total_damage = player_result.total_damage,
+					total_kills = player_result.total_kills or 0,
 					damage_share = player_result.damage_share,
 					revives = player_result.revives,
 					display_score = math.max(0, player_result.final_score),
 					mvp_text = "",
+					kills_text = "",
 				}
 			end
 		end
@@ -389,10 +392,85 @@ mod.hud_rows = function()
 			row.mvp_text = string.format("%.2f%%", row.display_score / total_display_score * 100)
 		end
 
-		row.damage_text = tostring(math.floor(row.total_damage + 0.0))
+		row.kills_text = mod.format_compact_number(row.total_kills)
+		row.damage_text = mod.format_compact_number(math.floor(row.total_damage + 0.0))
 	end
 
 	return rows, results
+end
+
+local COMPACT_NUMBER_UNITS = {
+	{
+		threshold = 1000000000000,
+		divisor = 1000000000000,
+		suffix = "T",
+		decimals = 2,
+	},
+	{
+		threshold = 1000000000,
+		divisor = 1000000000,
+		suffix = "B",
+		decimals = 2,
+	},
+	{
+		threshold = 1000000,
+		divisor = 1000000,
+		suffix = "M",
+		decimals = 2,
+	},
+	{
+		threshold = 1000,
+		divisor = 1000,
+		suffix = "K",
+		decimals = 1,
+	},
+}
+
+local function round_half_up(value, decimals)
+	local multiplier = 10 ^ decimals
+	return math.floor(value * multiplier + 0.5) / multiplier
+end
+
+local function strip_trailing_zeros(value, decimals)
+	local text = string.format("%." .. tostring(decimals) .. "f", value)
+	if decimals > 0 then
+		text = string.gsub(text, "0+$", "")
+		text = string.gsub(text, "%.$", "")
+	end
+
+	return text
+end
+
+mod.format_compact_number = function(value)
+	local number = tonumber(value) or 0
+	if number < 0 then
+		number = 0
+	end
+
+	number = math.floor(number + 0.0)
+	if number < 1000 then
+		return tostring(number)
+	end
+
+	local unit_index = #COMPACT_NUMBER_UNITS
+	for i = 1, #COMPACT_NUMBER_UNITS do
+		if number >= COMPACT_NUMBER_UNITS[i].threshold then
+			unit_index = i
+			break
+		end
+	end
+
+	while unit_index >= 1 do
+		local unit = COMPACT_NUMBER_UNITS[unit_index]
+		local rounded = round_half_up(number / unit.divisor, unit.decimals)
+		if rounded >= 1000 and unit_index > 1 then
+			unit_index = unit_index - 1
+		else
+			return strip_trailing_zeros(rounded, unit.decimals) .. unit.suffix
+		end
+	end
+
+	return tostring(number)
 end
 
 mod.TITLE_DEFINITIONS = {

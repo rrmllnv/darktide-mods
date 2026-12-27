@@ -78,6 +78,33 @@ mod.player_from_unit = function(unit)
 	return nil
 end
 
+mod.player_archetype_font_icon = function(player)
+	if not player or not player.profile then
+		return nil, nil
+	end
+
+	local profile = player:profile()
+	local archetype = profile and profile.archetype
+	if not archetype then
+		return nil, nil
+	end
+
+	local archetype_name = archetype.name
+	local font_icons = mod._archetype_font_icons
+	if not font_icons then
+		local ui_settings = mod:original_require("scripts/settings/ui/ui_settings")
+		font_icons = ui_settings and ui_settings.archetype_font_icon
+		mod._archetype_font_icons = font_icons
+	end
+
+	local font_icon = archetype_name and font_icons and font_icons[archetype_name]
+	if type(font_icon) ~= "string" or font_icon == "" then
+		return archetype_name, nil
+	end
+
+	return archetype_name, font_icon
+end
+
 mod.player_by_account_id = function(account_id)
 	if not account_id or not Managers.player then
 		return nil

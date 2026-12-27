@@ -63,6 +63,10 @@ return {
 		en = "MVP",
 		ru = "MVP",
 	},
+	hud_label_kills = {
+		en = "Kills",
+		ru = "Убито",
+	},
 	hud_label_damage = {
 		en = "DAMAGE",
 		ru = "УРОН",
