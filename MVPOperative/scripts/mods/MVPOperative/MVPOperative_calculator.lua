@@ -91,6 +91,7 @@ mod.recalculate = function()
 			kills_disabler = player_record.kills_disabler or 0,
 			kills_special = player_record.kills_special or 0,
 			kills_elite = player_record.kills_elite or 0,
+			kills_horde = player_record.kills_horde or 0,
 			revives = player_record.revives or 0,
 			rescues = player_record.rescues or 0,
 			support = (player_record.revives or 0) + (player_record.rescues or 0),
@@ -248,11 +249,25 @@ mod.player_finished_alive = function(account_id)
 	end
 
 	local player = mod.player_by_account_id(account_id)
-	if player and player.player_unit then
+	if player and player.unit_is_alive and player:unit_is_alive() then
 		return mod.is_player_alive_for_mvp(player)
 	end
 
 	return record ~= nil
+end
+
+mod.mission_was_won = function()
+	local game_mode = Managers.state and Managers.state.game_mode
+	if game_mode and game_mode.has_met_end_conditions then
+		local end_conditions_met, outcome = game_mode:has_met_end_conditions()
+		return end_conditions_met and outcome == "won"
+	end
+
+	if Managers.mechanism and Managers.mechanism.end_result then
+		return Managers.mechanism:end_result() == "won"
+	end
+
+	return false
 end
 
 mod.eligible_mvp_players = function(results)
@@ -283,18 +298,7 @@ mod.resolve_mvp = function()
 		}
 	end
 
-	local game_mode = Managers.state and Managers.state.game_mode
-	if not game_mode or not game_mode.has_met_end_conditions then
-		return {
-			awarded = false,
-			shared = false,
-			winners = {},
-			results = results,
-		}
-	end
-
-	local end_conditions_met, outcome = game_mode:has_met_end_conditions()
-	if not end_conditions_met or outcome ~= "won" then
+	if not mod.mission_was_won() then
 		return {
 			awarded = false,
 			shared = false,
@@ -389,4 +393,120 @@ mod.hud_rows = function()
 	end
 
 	return rows, results
+end
+
+mod.TITLE_DEFINITIONS = {
+	{
+		localization_id = "title_executioner",
+		field = "total_damage",
+		value_kind = "damage",
+	},
+	{
+		localization_id = "title_monster_slayer",
+		field = "boss_damage",
+		value_kind = "damage",
+	},
+	{
+		localization_id = "title_elite_hunter",
+		field = "kills_elite",
+		value_kind = "count",
+	},
+	{
+		localization_id = "title_specialist_hunter",
+		field = "kills_special",
+		value_kind = "count",
+	},
+	{
+		localization_id = "title_guardian",
+		field = "kills_disabler",
+		value_kind = "count",
+	},
+	{
+		localization_id = "title_savior",
+		field = "revives",
+		value_kind = "count",
+	},
+	{
+		localization_id = "title_liberator",
+		field = "rescues",
+		value_kind = "count",
+	},
+	{
+		localization_id = "title_exterminator",
+		field = "kills_horde",
+		value_kind = "count",
+	},
+}
+
+local function title_stat_value(account_id, field)
+	local player_record = mod.store.players[account_id]
+	if not player_record then
+		return 0
+	end
+
+	return player_record[field] or 0
+end
+
+local function title_values_equal(value_a, value_b, value_kind)
+	if value_kind == "damage" then
+		return mod.scores_equal(value_a, value_b)
+	end
+
+	return value_a == value_b
+end
+
+local function title_value_is_positive(value, value_kind)
+	if value_kind == "damage" then
+		return (value or 0) > mod.SCORE_EPSILON
+	end
+
+	return (value or 0) > 0
+end
+
+mod.resolve_titles = function(present_account_ids)
+	local titles_by_account = {}
+	local present_ids = present_account_ids or {}
+
+	for i = 1, #present_ids do
+		local account_id = present_ids[i]
+		if account_id then
+			titles_by_account[account_id] = {}
+		end
+	end
+
+	if #present_ids == 0 then
+		return titles_by_account
+	end
+
+	for definition_index = 1, #mod.TITLE_DEFINITIONS do
+		local definition = mod.TITLE_DEFINITIONS[definition_index]
+		local best_value = 0
+		local has_best_value = false
+
+		for i = 1, #present_ids do
+			local account_id = present_ids[i]
+			if account_id then
+				local player_value = title_stat_value(account_id, definition.field)
+				if not has_best_value or player_value > best_value then
+					best_value = player_value
+					has_best_value = true
+				end
+			end
+		end
+
+		if has_best_value and title_value_is_positive(best_value, definition.value_kind) then
+			for i = 1, #present_ids do
+				local account_id = present_ids[i]
+				if account_id then
+					local player_value = title_stat_value(account_id, definition.field)
+					if title_values_equal(player_value, best_value, definition.value_kind) then
+						local player_titles = titles_by_account[account_id]
+						player_titles[#player_titles + 1] = definition.localization_id
+					end
+				end
+			end
+		end
+	end
+
+	return titles_by_account
 end

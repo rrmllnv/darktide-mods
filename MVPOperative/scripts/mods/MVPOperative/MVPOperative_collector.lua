@@ -13,6 +13,7 @@ local function new_player_record(account_id, name)
 		kills_disabler = 0,
 		kills_special = 0,
 		kills_elite = 0,
+		kills_horde = 0,
 		revives = 0,
 		rescues = 0,
 		downs_survived = 0,
@@ -46,6 +47,7 @@ mod.reset_store = function()
 		players = {},
 		enemies = {},
 		enemy_hp = {},
+		killed_horde = {},
 		kill_counts = {
 			disabler = 0,
 			special = 0,
@@ -245,6 +247,10 @@ mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attac
 		end
 	end
 
+	if attack_result == "died" and mod.is_horde_breed(breed) then
+		mod.record_horde_kill(attacked_unit, source_kind, source_id, source_player)
+	end
+
 	if category == "lesser" then
 		return
 	end
@@ -285,6 +291,39 @@ mod.record_attack_result = function(attacked_unit, attacking_unit, damage, attac
 			killer_record.kills_elite = killer_record.kills_elite + 1
 		end
 	end
+end
+
+mod.record_horde_kill = function(attacked_unit, source_kind, source_id, source_player)
+	if not attacked_unit then
+		return
+	end
+
+	if not mod.store.killed_horde then
+		mod.store.killed_horde = {}
+	end
+
+	if mod.store.killed_horde[attacked_unit] then
+		return
+	end
+
+	mod.store.killed_horde[attacked_unit] = true
+
+	if source_kind ~= "player" or not source_id then
+		return
+	end
+
+	local killer_record = nil
+	if source_player then
+		killer_record = mod.ensure_player(source_player)
+	else
+		killer_record = mod.ensure_player_by_id(source_id)
+	end
+
+	if not killer_record then
+		return
+	end
+
+	killer_record.kills_horde = (killer_record.kills_horde or 0) + 1
 end
 
 local function help_key(stat, helper_id, victim_key)

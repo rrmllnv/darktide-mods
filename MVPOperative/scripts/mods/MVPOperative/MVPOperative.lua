@@ -17,13 +17,21 @@ end)
 
 mod:hook_require("scripts/ui/views/end_view/end_view", function()
 	mod:hook_safe(CLASS.EndView, "on_enter", function(self)
-		mod._end_view_mvp_account_ids = nil
+		mod.reset_end_view_label_cache()
 	end)
 
 	mod:hook(CLASS.EndView, "_create_player_widget", function(func, self, player_info, slot, more_than_one_party)
 		local widget = func(self, player_info, slot, more_than_one_party)
-		mod.apply_end_view_mvp_label(self, widget, player_info)
+		mod.apply_end_view_player_labels(self, widget, player_info)
 		return widget
+	end)
+
+	mod:hook_safe(CLASS.EndView, "_setup_spawn_slots", function(self, players)
+		mod.refresh_end_view_labels(self, true)
+	end)
+
+	mod:hook_safe(CLASS.EndView, "_update_player_slots", function(self, dt, t, input_service)
+		mod.refresh_end_view_labels(self, false)
 	end)
 end)
 

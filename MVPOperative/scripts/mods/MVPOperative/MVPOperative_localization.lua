@@ -71,4 +71,36 @@ return {
 		en = "MVP",
 		ru = "MVP",
 	},
+	title_executioner = {
+		en = "Executioner",
+		ru = "Палач",
+	},
+	title_monster_slayer = {
+		en = "Monster Slayer",
+		ru = "Убийца чудовищ",
+	},
+	title_elite_hunter = {
+		en = "Elite Hunter",
+		ru = "Охотник на элиту",
+	},
+	title_specialist_hunter = {
+		en = "Specialist Hunter",
+		ru = "Охотник на спецов",
+	},
+	title_guardian = {
+		en = "Guardian",
+		ru = "Хранитель",
+	},
+	title_savior = {
+		en = "Savior",
+		ru = "Спаситель",
+	},
+	title_liberator = {
+		en = "Liberator",
+		ru = "Освободитель",
+	},
+	title_exterminator = {
+		en = "Exterminator",
+		ru = "Истребитель",
+	},
 }
