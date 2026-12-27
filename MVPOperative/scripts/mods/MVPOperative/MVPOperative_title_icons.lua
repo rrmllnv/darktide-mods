@@ -307,4 +307,4 @@ mod.title_icon_glyph_for_title = function(title_localization_id)
 	end
 
 	return mod.title_icon_glyph_for_setting(setting_id)
-e
+end
