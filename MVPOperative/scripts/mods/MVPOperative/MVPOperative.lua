@@ -5,6 +5,7 @@ mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_breeds")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_players")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_collector")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_calculator")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_title_icons")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_end_view")
 
 mod:hook_require("scripts/ui/views/end_view/end_view_styles", function(view_styles)

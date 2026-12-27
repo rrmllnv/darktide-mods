@@ -214,17 +214,64 @@ mod.end_view_mvp_account_ids = function(end_view)
 	return winners
 end
 
+local function prefixed_label_text(glyph, text)
+	if glyph and glyph ~= "" then
+		return glyph .. " " .. text
+	end
+
+	return text
+end
+
 local function localized_title_text(title_ids)
 	if not title_ids or #title_ids == 0 then
 		return ""
 	end
 
+	local display_mode = mod.title_display_mode()
 	local localized_titles = {}
+
+	if display_mode == mod.TITLE_DISPLAY_MODE_ICONS_ONLY then
+		for i = 1, #title_ids do
+			local glyph = mod.title_icon_glyph_for_title(title_ids[i])
+			if glyph ~= "" then
+				localized_titles[#localized_titles + 1] = glyph
+			end
+		end
+
+		return table.concat(localized_titles, " ")
+	end
+
 	for i = 1, #title_ids do
-		localized_titles[i] = mod:localize(title_ids[i])
+		local title_text = mod:localize(title_ids[i])
+		if display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
+			title_text = prefixed_label_text(mod.title_icon_glyph_for_title(title_ids[i]), title_text)
+		end
+
+		localized_titles[i] = title_text
 	end
 
 	return table.concat(localized_titles, "\n")
+end
+
+local function localized_mvp_text()
+	local mvp_text = mod:localize("end_view_mvp_label")
+	if mod.title_display_mode() == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT then
+		return prefixed_label_text(mod.title_icon_glyph_for_setting("title_icon_mvp"), mvp_text)
+	end
+
+	return mvp_text
+end
+
+local function title_layout_line_count(title_ids, title_text)
+	if not title_ids or #title_ids == 0 or not title_text or title_text == "" then
+		return 0
+	end
+
+	if mod.title_display_mode() == mod.TITLE_DISPLAY_MODE_ICONS_ONLY then
+		return 1
+	end
+
+	return #title_ids
 end
 
 local function apply_title_color(widget)
@@ -301,14 +348,15 @@ mod.apply_end_view_player_labels = function(end_view, widget, player_info)
 	local titles_by_account = mod._end_view_titles_by_account or {}
 	local title_ids = titles_by_account[account_id] or {}
 	local has_mvp = winners[account_id] == true
-	local title_count = #title_ids
+	local title_text = localized_title_text(title_ids)
+	local title_count = title_layout_line_count(title_ids, title_text)
 
 	if has_mvp then
-		widget.content.mvp_label = mod:localize("end_view_mvp_label")
+		widget.content.mvp_label = localized_mvp_text()
 	end
 
 	if title_count > 0 then
-		widget.content.title_label = localized_title_text(title_ids)
+		widget.content.title_label = title_text
 	end
 
 	apply_label_layout(widget, has_mvp, title_count)

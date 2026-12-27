@@ -1,5 +1,18 @@
 local mod = get_mod("MVPOperative")
 
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_title_icons")
+
+local title_icon_options = mod.title_icon_dropdown_options()
+
+local function title_icon_dropdown(setting_id)
+	return {
+		setting_id = setting_id,
+		type = "dropdown",
+		default_value = mod.TITLE_ICON_DEFAULTS[setting_id],
+		options = table.clone(title_icon_options),
+	}
+end
+
 return {
 	name = mod:localize("mod_name"),
 	description = mod:localize("mod_description"),
@@ -78,6 +91,31 @@ return {
 				options = {
 					{ text = "mvp_display_percentage", value = "percentage" },
 					{ text = "mvp_display_points", value = "points" },
+				},
+			},
+			{
+				setting_id = "title_display_mode",
+				type = "dropdown",
+				default_value = "icon_and_text",
+				options = {
+					{ text = "title_display_text_only", value = "text_only" },
+					{ text = "title_display_icon_and_text", value = "icon_and_text" },
+					{ text = "title_display_icons_only", value = "icons_only" },
+				},
+			},
+			{
+				setting_id = "title_icon_settings",
+				type = "group",
+				sub_widgets = {
+					title_icon_dropdown("title_icon_mvp"),
+					title_icon_dropdown("title_icon_executioner"),
+					title_icon_dropdown("title_icon_monster_slayer"),
+					title_icon_dropdown("title_icon_elite_hunter"),
+					title_icon_dropdown("title_icon_specialist_hunter"),
+					title_icon_dropdown("title_icon_guardian"),
+					title_icon_dropdown("title_icon_savior"),
+					title_icon_dropdown("title_icon_liberator"),
+					title_icon_dropdown("title_icon_exterminator"),
 				},
 			},
 		},

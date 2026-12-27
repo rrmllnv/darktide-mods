@@ -64,8 +64,8 @@ return {
 		ru = "MVP",
 	},
 	hud_label_kills = {
-		en = "Kills",
-		ru = "Убито",
+		en = "KILLS",
+		ru = "УБИТО",
 	},
 	hud_label_damage = {
 		en = "DAMAGE",
@@ -106,5 +106,229 @@ return {
 	title_exterminator = {
 		en = "Exterminator",
 		ru = "Истребитель",
+	},
+	title_display_mode = {
+		en = "Title Display Mode",
+		ru = "Режим отображения титулов",
+	},
+	title_display_text_only = {
+		en = "Text Only",
+		ru = "Только текст",
+	},
+	title_display_icon_and_text = {
+		en = "Icon and Text",
+		ru = "Иконка и текст",
+	},
+	title_display_icons_only = {
+		en = "Icons Only",
+		ru = "Только иконки",
+	},
+	title_icon_settings = {
+		en = "Title Icons",
+		ru = "Иконки титулов",
+	},
+	title_icon_mvp = {
+		en = "MVP Icon",
+		ru = "Иконка MVP",
+	},
+	title_icon_executioner = {
+		en = "Executioner Icon",
+		ru = "Иконка Палача",
+	},
+	title_icon_monster_slayer = {
+		en = "Monster Slayer Icon",
+		ru = "Иконка Убийцы чудовищ",
+	},
+	title_icon_elite_hunter = {
+		en = "Elite Hunter Icon",
+		ru = "Иконка Охотника на элиту",
+	},
+	title_icon_specialist_hunter = {
+		en = "Specialist Hunter Icon",
+		ru = "Иконка Охотника на спецов",
+	},
+	title_icon_guardian = {
+		en = "Guardian Icon",
+		ru = "Иконка Хранителя",
+	},
+	title_icon_savior = {
+		en = "Savior Icon",
+		ru = "Иконка Спасителя",
+	},
+	title_icon_liberator = {
+		en = "Liberator Icon",
+		ru = "Иконка Освободителя",
+	},
+	title_icon_exterminator = {
+		en = "Exterminator Icon",
+		ru = "Иконка Истребителя",
+	},
+	title_icon_none = {
+		en = "No Icon",
+		ru = "Без иконки",
+	},
+	title_icon_complete = {
+		en = " Complete",
+		ru = " Выполнено",
+	},
+	title_icon_lock = {
+		en = " Lock",
+		ru = " Замок",
+	},
+	title_icon_party = {
+		en = " Party",
+		ru = " Группа",
+	},
+	title_icon_player = {
+		en = " Player",
+		ru = " Игрок",
+	},
+	title_icon_level = {
+		en = " Level",
+		ru = " Уровень",
+	},
+	title_icon_boss_skull = {
+		en = " Boss",
+		ru = " Босс",
+	},
+	title_icon_rating = {
+		en = " Rating",
+		ru = " Рейтинг",
+	},
+	title_icon_damage = {
+		en = " Damage",
+		ru = " Урон",
+	},
+	title_icon_impact = {
+		en = " Impact",
+		ru = " Воздействие",
+	},
+	title_icon_difficulty_emblem = {
+		en = " Difficulty",
+		ru = " Сложность",
+	},
+	title_icon_difficulty_pip = {
+		en = " Difficulty Pip",
+		ru = " Знак сложности",
+	},
+	title_icon_power_overheat = {
+		en = " Power Overheat",
+		ru = " Перегрев силового оружия",
+	},
+	title_icon_plasma_overheat = {
+		en = " Plasma Overheat",
+		ru = " Перегрев плазмы",
+	},
+	title_icon_warp_charge = {
+		en = " Warp Charge",
+		ru = " Варп-заряд",
+	},
+	title_icon_mechanicus = {
+		en = " Mechanicus",
+		ru = " Механикус",
+	},
+	title_icon_penance = {
+		en = " Penance",
+		ru = " Искупление",
+	},
+	title_icon_mastery = {
+		en = " Mastery",
+		ru = " Мастерство",
+	},
+	title_icon_mastery_points = {
+		en = " Mastery Points",
+		ru = " Очки мастерства",
+	},
+	title_icon_havoc = {
+		en = " Havoc",
+		ru = " Havoc",
+	},
+	title_icon_favorite_star = {
+		en = " Favorite",
+		ru = " Избранное",
+	},
+	title_icon_favorite_inventory = {
+		en = " Favorite Item",
+		ru = " Избранный предмет",
+	},
+	title_icon_companion = {
+		en = " Companion",
+		ru = " Компаньон",
+	},
+	title_icon_inventory_marks = {
+		en = " Marks",
+		ru = " Марки",
+	},
+	title_icon_inspect = {
+		en = " Inspect",
+		ru = " Осмотр",
+	},
+	title_icon_cosmetics = {
+		en = " Cosmetics",
+		ru = " Косметика",
+	},
+	title_icon_credits = {
+		en = " Credits",
+		ru = " Кредиты",
+	},
+	title_icon_marks = {
+		en = " Marks Currency",
+		ru = " Валюта марок",
+	},
+	title_icon_plasteel = {
+		en = " Plasteel",
+		ru = " Пласталь",
+	},
+	title_icon_diamantine = {
+		en = " Diamantine",
+		ru = " Диамантин",
+	},
+	title_icon_aquilas = {
+		en = " Aquilas",
+		ru = " Аквилы",
+	},
+	title_icon_salvage = {
+		en = " Salvage",
+		ru = " Salvage",
+	},
+	title_icon_tech_remnant = {
+		en = " Tech Remnant",
+		ru = " Tech Remnant",
+	},
+	title_icon_experience = {
+		en = " Experience",
+		ru = " Опыт",
+	},
+	title_icon_class_veteran = {
+		en = " Veteran",
+		ru = " Ветеран",
+	},
+	title_icon_class_zealot = {
+		en = " Zealot",
+		ru = " Изувер",
+	},
+	title_icon_class_psyker = {
+		en = " Psyker",
+		ru = " Псайкер",
+	},
+	title_icon_class_ogryn = {
+		en = " Ogryn",
+		ru = " Огрин",
+	},
+	title_icon_class_adamant = {
+		en = " Arbitrator",
+		ru = " Арбитратор",
+	},
+	title_icon_class_broker = {
+		en = " Broker",
+		ru = " Брокер",
+	},
+	title_icon_class_cryptic = {
+		en = " Cryptic",
+		ru = " Криптик",
+	},
+	title_icon_class_dauntless = {
+		en = " Dauntless",
+		ru = " Dauntless",
 	},
 }
