@@ -18,10 +18,20 @@ end)
 
 mod:hook_require("scripts/ui/views/end_view/end_view", function()
 	mod:hook_safe(CLASS.EndView, "on_enter", function(self)
+		mod.ensure_title_frame_package()
+
+		if self._definitions then
+			mod.install_end_view_definitions(self._definitions)
+		end
+
 		mod.reset_end_view_label_cache()
 	end)
 
 	mod:hook(CLASS.EndView, "_create_player_widget", function(func, self, player_info, slot, more_than_one_party)
+		if self._definitions then
+			mod.install_end_view_definitions(self._definitions)
+		end
+
 		local widget = func(self, player_info, slot, more_than_one_party)
 		mod.apply_end_view_player_labels(self, widget, player_info)
 		return widget
