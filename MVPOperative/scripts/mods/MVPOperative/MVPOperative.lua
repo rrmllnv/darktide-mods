@@ -1,0 +1,130 @@
+local mod = get_mod("MVPOperative")
+
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_constants")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_breeds")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_players")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_collector")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_calculator")
+
+mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative")
+mod:register_hud_element({
+	class_name = "HudElementMvpOperative",
+	filename = "MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative",
+	use_hud_scale = true,
+	visibility_groups = {
+		"alive",
+	},
+})
+
+mod.is_in_hub = function()
+	if not Managers.state or not Managers.state.game_mode then
+		return false
+	end
+
+	local game_mode_name = Managers.state.game_mode:game_mode_name()
+	return game_mode_name == "hub" or game_mode_name == "prologue_hub"
+end
+
+mod.is_in_mission = function()
+	if not mod:is_enabled() then
+		return false
+	end
+
+	if mod.is_in_hub() then
+		return false
+	end
+
+	if not Managers.state or not Managers.state.game_mode then
+		return false
+	end
+
+	return true
+end
+
+mod.reset_mission = function()
+	mod.reset_store()
+	mod.store.mission_active = true
+end
+
+mod:hook_safe(CLASS.AttackReportManager, "add_attack_result", function(self, damage_profile, attacked_unit, attacking_unit, attack_direction, hit_world_position, hit_weakspot, damage, attack_result, attack_type, damage_efficiency, is_critical_strike)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	mod.record_attack_result(attacked_unit, attacking_unit, damage, attack_result)
+end)
+
+mod:hook_safe(CLASS.PlayerInteracteeExtension, "started", function(self, interactor_unit)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	mod.cache_interaction_start(self, interactor_unit)
+end)
+
+mod:hook_safe(CLASS.PlayerInteracteeExtension, "stopped", function(self, result, interactor_unit)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	mod.record_interaction_stopped(self, result, interactor_unit)
+end)
+
+mod:hook_safe(CLASS.PlayerManager, "_show_team_assist_notification", function(self, assisting_peer_id, assisting_local_player_id, assisted_peer_id, assisted_local_player_id, assist_type)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	mod.record_syringe_assist(assisting_peer_id, assisting_local_player_id, assisted_peer_id, assisted_local_player_id, assist_type)
+end)
+
+mod:hook_safe(CLASS.PlayerUnitHealthExtension, "fixed_update", function(self, unit, dt, t)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	local player = mod.player_from_unit(unit)
+	mod.update_player_life_state(player)
+end)
+
+mod:hook_safe(CLASS.PlayerHuskHealthExtension, "fixed_update", function(self, unit, dt, t)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	local player = mod.player_from_unit(unit)
+	mod.update_player_life_state(player)
+end)
+
+function mod.on_game_state_changed(status, state_name)
+	if status ~= "enter" then
+		return
+	end
+
+	if mod.is_in_hub() then
+		mod.reset_store()
+		return
+	end
+
+	if state_name == "GameplayStateRun" or state_name == "StateGameplay" then
+		mod.reset_mission()
+	end
+end
+
+function mod.on_setting_changed(setting_id)
+	if mod.last_results then
+		mod.recalculate()
+	end
+end
+
+function mod.update(dt)
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return
+	end
+
+	if not mod.store.mission_active then
+		mod.store.mission_active = true
+	end
+
+	mod.update_all_player_life_states()
+end
