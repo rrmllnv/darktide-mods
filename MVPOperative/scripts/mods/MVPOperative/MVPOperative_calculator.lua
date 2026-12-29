@@ -251,7 +251,7 @@ mod.player_finished_alive = function(account_id)
 	end
 
 	local player = mod.player_by_account_id(account_id)
-	if player and player.unit_is_alive and player:unit_is_alive() then
+	if mod.is_player_available(player) and player.unit_is_alive and player:unit_is_alive() then
 		return mod.is_player_alive_for_mvp(player)
 	end
 

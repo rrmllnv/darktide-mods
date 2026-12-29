@@ -2,8 +2,12 @@ local mod = get_mod("MVPOperative")
 
 local PlayerUnitStatus = mod:original_require("scripts/utilities/attack/player_unit_status")
 
+mod.is_player_available = function(player)
+	return player ~= nil and not player.__deleted
+end
+
 mod.player_account_id = function(player)
-	if not player then
+	if not mod.is_player_available(player) then
 		return nil
 	end
 
@@ -18,7 +22,7 @@ mod.player_account_id = function(player)
 end
 
 mod.is_real_player = function(player)
-	if not player or not player.is_human_controlled then
+	if not mod.is_player_available(player) or not player.is_human_controlled then
 		return false
 	end
 
@@ -30,7 +34,7 @@ mod.is_real_player = function(player)
 end
 
 mod.is_bot_player = function(player)
-	if not player or not player.is_human_controlled then
+	if not mod.is_player_available(player) or not player.is_human_controlled then
 		return false
 	end
 
@@ -38,7 +42,7 @@ mod.is_bot_player = function(player)
 end
 
 mod.player_display_name = function(player)
-	if not player then
+	if not mod.is_player_available(player) then
 		return ""
 	end
 
@@ -66,14 +70,14 @@ mod.player_from_unit = function(unit)
 
 	if Managers.state and Managers.state.player_unit_spawn then
 		local owner = Managers.state.player_unit_spawn:owner(unit)
-		if owner then
+		if mod.is_player_available(owner) then
 			return owner
 		end
 	end
 
 	if Managers.player.player_by_unit then
 		local player_by_unit = Managers.player:player_by_unit(unit)
-		if player_by_unit then
+		if mod.is_player_available(player_by_unit) then
 			return player_by_unit
 		end
 	end
@@ -84,7 +88,7 @@ mod.player_from_unit = function(unit)
 	end
 
 	for _, player in pairs(players) do
-		local player_unit = player and player.player_unit
+		local player_unit = mod.is_player_available(player) and player.player_unit
 		if player_unit then
 			local companion_spawner_extension = ScriptUnit.has_extension(player_unit, "companion_spawner_system")
 			if companion_spawner_extension and companion_spawner_extension.companion_units then
@@ -104,7 +108,7 @@ mod.player_from_unit = function(unit)
 end
 
 mod.remember_player_unit_id = function(player)
-	if not player or not player.player_unit then
+	if not mod.is_player_available(player) or not player.player_unit then
 		return
 	end
 
@@ -141,7 +145,12 @@ mod.player_from_go_id = function(game_object_id)
 	end
 
 	if mod.store.player_by_go_id then
-		return mod.store.player_by_go_id[game_object_id]
+		local cached_player = mod.store.player_by_go_id[game_object_id]
+		if mod.is_player_available(cached_player) then
+			return cached_player
+		end
+
+		mod.store.player_by_go_id[game_object_id] = nil
 	end
 
 	return nil
@@ -160,10 +169,20 @@ mod.remember_all_player_unit_ids = function()
 	for _, player in pairs(players) do
 		mod.remember_player_unit_id(player)
 	end
+
+	if not mod.store.player_by_go_id then
+		return
+	end
+
+	for game_object_id, cached_player in pairs(mod.store.player_by_go_id) do
+		if not mod.is_player_available(cached_player) then
+			mod.store.player_by_go_id[game_object_id] = nil
+		end
+	end
 end
 
 mod.player_archetype_font_icon = function(player)
-	if not player or not player.profile then
+	if not mod.is_player_available(player) or not player.profile then
 		return nil, nil
 	end
 
@@ -209,7 +228,7 @@ mod.player_by_account_id = function(account_id)
 end
 
 mod.player_character_state = function(player)
-	if not player or not player.player_unit then
+	if not mod.is_player_available(player) or not player.player_unit then
 		return nil
 	end
 
@@ -231,7 +250,7 @@ mod.is_player_present = function(player)
 		return false
 	end
 
-	if not player.player_unit then
+	if not mod.is_player_available(player) or not player.player_unit then
 		return false
 	end
 

@@ -270,7 +270,7 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 	local local_account_id = nil
 	if Managers.player then
 		local local_player = Managers.player:local_player(1)
-		if local_player then
+		if mod.is_player_available(local_player) then
 			local_account_id = mod.player_account_id(local_player)
 		end
 	end

@@ -218,7 +218,7 @@ mod.resolve_damage_source = function(attacking_unit, attacking_unit_id)
 		player = mod.player_from_go_id(attacking_unit_id)
 	end
 
-	if player then
+	if mod.is_player_available(player) then
 		if mod.is_real_player(player) then
 			return "player", mod.player_account_id(player), player
 		end
@@ -567,7 +567,7 @@ mod.record_syringe_assist = function(assisting_peer_id, assisting_local_player_i
 
 	local assisting = Managers.player:player(assisting_peer_id, assisting_local_player_id)
 	local assisted = Managers.player:player(assisted_peer_id, assisted_local_player_id)
-	if not assisting or not assisted then
+	if not mod.is_player_available(assisting) or not mod.is_player_available(assisted) then
 		return
 	end
 

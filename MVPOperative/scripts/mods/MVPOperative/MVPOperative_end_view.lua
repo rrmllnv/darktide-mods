@@ -495,7 +495,7 @@ local function account_id_is_bot(account_id)
 	end
 
 	for _, player in pairs(players) do
-		if player and player.account_id and player:account_id() == account_id then
+		if mod.is_player_available(player) and player.account_id and player:account_id() == account_id then
 			return mod.is_bot_player(player)
 		end
 	end
