@@ -25,7 +25,8 @@ local holding_secondary = false
 local is_spectating = false
 local is_in_hub = false
 local xhair_fallback = nil
-local was_in_3p_before_scanner = false
+local last_applied_wielded_slot = nil
+local _autoswitch_from_event
 
 local _get_followed_unit = function()
 	local camera_handler = mod.get_camera_handler()
@@ -129,14 +130,86 @@ mod.is_requesting_third_person = function()
 	return enable and not disable
 end
 
+local _sync_first_person_camera_flags = function(ext)
+	if not ext or not ext._update_first_person_mode then
+		return
+	end
+
+	local t = 0
+	if Managers.time and Managers.time:has_timer("gameplay") then
+		t = Managers.time:time("gameplay")
+	end
+
+	ext._show_1p_equipment, ext._wants_1p_camera = ext:_update_first_person_mode(t)
+end
+
 mod.apply_perspective = function()
-	local unit = _get_followed_unit()
+	-- Пока камера ещё не взяла юнита в follow, перспективу всё равно нужно выставить локальному персонажу
+	local unit = nil
+	if is_spectating then
+		unit = _get_followed_unit()
+	else
+		unit = mod.get_player_unit() or _get_followed_unit()
+	end
+
 	if unit then
 		local ext = ScriptUnit.has_extension(unit, "first_person_system")
 		if ext then
 			ext._force_third_person_mode = mod.is_requesting_third_person()
+			_sync_first_person_camera_flags(ext)
 		end
 	end
+end
+
+local _refresh_default_perspective = function()
+	local mission_manager = Managers.state and Managers.state.mission
+	if mission_manager then
+		mission_manager:force_third_person_mode()
+	end
+end
+
+local _current_wielded_slot = function()
+	local unit = mod.get_player_unit()
+	if not unit then
+		return nil
+	end
+
+	local unit_data_extension = ScriptUnit.has_extension(unit, "unit_data_system")
+	if not unit_data_extension then
+		return nil
+	end
+
+	local inventory_component = unit_data_extension:read_component("inventory")
+	if not inventory_component then
+		return nil
+	end
+
+	return inventory_component.wielded_slot
+end
+
+local _apply_slot_autoswitch = function(slot_name)
+	last_applied_wielded_slot = slot_name
+	if slot_name and slot_name ~= "none" then
+		_autoswitch_from_event("slot", slot_name)
+	else
+		mod.clear_reason("slot")
+	end
+end
+
+local _reapply_current_slot_autoswitch = function()
+	_apply_slot_autoswitch(_current_wielded_slot())
+end
+
+local _clear_transient_perspective_reasons = function()
+	is_spectating = false
+	last_applied_wielded_slot = nil
+	holding_primary = false
+	holding_secondary = false
+	mod.clear_reason("slot")
+	mod.clear_reason("aim")
+	mod.clear_reason("movt")
+	mod.clear_reason("spectate")
+	mod.clear_reason("act2")
 end
 
 mod.disable_3p_due_to = function(reason, d, apply_if_different)
@@ -184,7 +257,7 @@ mod.clear_reason = function(reason)
 	return mod.mux_3p_due_to(reason, false, false)
 end
 
-local _autoswitch_from_event = function(reason, event, condition)
+_autoswitch_from_event = function(reason, event, condition)
 	if not event then
 		return mod.clear_reason(reason)
 	end
@@ -226,9 +299,12 @@ mod.on_setting_changed = function(id)
 		or id == "custom_offset_ogryn"
 		then
 		mod.apply_custom_viewpoint()
+	elseif id == "default_perspective_mode" then
+		_refresh_default_perspective()
 	elseif string.find(id, OPT_PREFIX_AUTOSWITCH) then
 		local key = string.sub(id, string.len(OPT_PREFIX_AUTOSWITCH))
 		autoswitch_events[key] = val
+		_reapply_current_slot_autoswitch()
 	elseif id == "tracer_enabled" then
 		if mod.set_tracer_enabled then
 			mod.set_tracer_enabled(val)
@@ -277,27 +353,12 @@ mod.on_unload = function(quitting)
 end
 
 mod:hook_safe(CLASS.PlayerUnitWeaponExtension, "on_slot_wielded", function(self, slot_name, ...)
-	local is_scanner_slot = slot_name == "slot_device" or slot_name == "slot_pocketable" or slot_name == "slot_pocketable_small"
-	local is_blitz_slot = slot_name == "slot_grenade_ability"
-	local is_special_slot = is_scanner_slot or is_blitz_slot
-	
-	if is_special_slot then
-		-- Когда достаем сканер или блиц, запоминаем, были ли мы в 3-м лице
-		-- И не применяем автосвитч, чтобы игра сама переключила на 1-е лицо
-		was_in_3p_before_scanner = mod.is_requesting_third_person()
-		-- Очищаем автосвитч для слота, чтобы не переключать камеру обратно
-		mod.clear_reason("slot")
-	else
-		-- Когда убираем сканер/блиц и возвращаемся к оружию, восстанавливаем 3-е лицо, если были в нем
-		if was_in_3p_before_scanner then
-			mod.enable_3p_due_to("slot", true)
-			was_in_3p_before_scanner = false
-		else
-			-- Применяем обычный автосвитч для нового слота
-			_autoswitch_from_event("slot", slot_name)
-		end
+	-- Автосвитч слота применяем только для локального персонажа, включая блиц и сканер
+	if not self._is_local_unit then
+		return
 	end
-	
+
+	_apply_slot_autoswitch(slot_name)
 	_autoswitch_from_event("act2", nil)
 	holding_primary = slot_name == "slot_primary"
 	holding_secondary = slot_name == "slot_secondary"
@@ -381,18 +442,37 @@ mod:hook(CLASS.PlayerUnitCameraExtension, "_evaluate_camera_tree", function(func
 	local is_ogryn = self._breed.name == "ogryn"
 	mod.disable_3p_due_to("aim", _should_aim_to_1p(alternate_fire_is_active, is_ogryn))
 
-	-- Проверяем, использует ли игрок сканер или блиц
+	-- Проверяем текущий слот: автосвитч блица/сканера и хаб без оружия
 	local unit_data_extension = ScriptUnit.has_extension(self._unit, "unit_data_system")
 	local is_using_special_slot = false
+	local wielded_slot = nil
+	local grenade_ability_active = false
 	if unit_data_extension then
 		local inventory_component = unit_data_extension:read_component("inventory")
 		if inventory_component then
-			local wielded_slot = inventory_component.wielded_slot
+			wielded_slot = inventory_component.wielded_slot
 			is_using_special_slot = wielded_slot == "slot_device" 
 				or wielded_slot == "slot_pocketable" 
 				or wielded_slot == "slot_pocketable_small"
 				or wielded_slot == "slot_grenade_ability"
 		end
+
+		-- Ножи, свисток и вспышка не берут slot_grenade_ability, но блиц всё равно активен
+		if unit_data_extension:has_component("grenade_ability_action") then
+			local grenade_ability_action = unit_data_extension:read_component("grenade_ability_action")
+			if grenade_ability_action and grenade_ability_action.current_action_name ~= "none" then
+				grenade_ability_active = true
+			end
+		end
+	end
+
+	if grenade_ability_active then
+		is_using_special_slot = true
+		wielded_slot = "slot_grenade_ability"
+	end
+
+	if wielded_slot ~= last_applied_wielded_slot then
+		_apply_slot_autoswitch(wielded_slot)
 	end
 
 	local wants_sprint_camera = sprint_character_state_component.wants_sprint_camera
@@ -414,6 +494,9 @@ mod:hook(CLASS.PlayerUnitCameraExtension, "_evaluate_camera_tree", function(func
 		-- Очищаем автосвитч для движения, если используем специальный слот
 		_autoswitch_from_event("movt", nil)
 	end
+
+	-- После автосвитча слота/прицела/движения флаги камеры уже обновлены
+	wants_first_person_camera = self._first_person_extension:wants_first_person_camera()
 
 	if wants_first_person_camera then
 		local sprint_overtime = sprint_character_state_component.sprint_overtime
@@ -545,7 +628,15 @@ mod:hook(CLASS.PlayerHuskFirstPersonExtension, "_update_first_person_mode", func
 end)
 
 mod:hook_safe(CLASS.GameModeManager, "init", function(self, game_mode_context, game_mode_name, ...)
-    is_in_hub = game_mode_name == "hub"
+	is_in_hub = game_mode_name == "hub" or game_mode_name == "prologue_hub"
+	_clear_transient_perspective_reasons()
+end)
+
+mod:hook_safe(CLASS.PlayerUnitFirstPersonExtension, "init", function(self, extension_init_context, unit, extension_init_data, ...)
+	if self._is_local_unit then
+		_refresh_default_perspective()
+		mod.apply_perspective()
+	end
 end)
 
 mod:hook(CLASS.HudElementCrosshair, "_get_current_crosshair_type", function(func, self, crosshair_settings)
