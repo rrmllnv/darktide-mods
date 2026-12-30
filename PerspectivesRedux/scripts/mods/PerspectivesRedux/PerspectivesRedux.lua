@@ -4,7 +4,6 @@ local PlayerUnitStatus = require("scripts/utilities/attack/player_unit_status")
 
 mod:io_dofile("PerspectivesRedux/scripts/mods/PerspectivesRedux/Utils")
 mod:io_dofile("PerspectivesRedux/scripts/mods/PerspectivesRedux/CameraTree")
-mod:io_dofile("PerspectivesRedux/scripts/mods/PerspectivesRedux/TracerBeam")
 
 local OPT_PREFIX_AUTOSWITCH = "^autoswitch_"
 local ZOOM_SUFFIX = "_zoom"
@@ -76,14 +75,6 @@ mod.kb_cycle_shoulder = function()
 end
 
 mod.on_all_mods_loaded = function()
-	-- Инициализация трассера после загрузки всех модов
-	if mod.set_tracer_enabled then
-		local tracer_enabled = mod:get("tracer_enabled")
-		if tracer_enabled then
-			mod.set_tracer_enabled(tracer_enabled)
-		end
-	end
-	
 	local freeflight_mod = get_mod("camera_freeflight")
 	if freeflight_mod then
 		mod:hook(freeflight_mod, "set_3p", function(func, self, enabled)
@@ -337,16 +328,11 @@ mod.on_setting_changed = function(id)
 		local key = string.sub(id, string.len(OPT_PREFIX_AUTOSWITCH))
 		autoswitch_events[key] = val
 		_reapply_current_slot_autoswitch()
-	elseif id == "tracer_enabled" then
-		if mod.set_tracer_enabled then
-			mod.set_tracer_enabled(val)
-		end
 	end
 end
 mod.on_setting_changed("perspective_transition_time")
 mod.on_setting_changed("allow_switching")
 mod.on_setting_changed("xhair_fallback")
-mod.on_setting_changed("tracer_enabled")
 mod.on_setting_changed("autoswitch_spectate")
 mod.on_setting_changed("autoswitch_slot_device")
 mod.on_setting_changed("autoswitch_slot_primary")
@@ -728,14 +714,4 @@ end)
 mod:hook(CLASS.HudElementCrosshair, "_get_current_crosshair_type", function(func, self, crosshair_settings)
 	local type = func(self, crosshair_settings)
 	return crosshair_settings and xhair_fallback ~= "none" and (type == "none" or type == "ironsight") and not is_in_hub and mod.is_requesting_third_person() and xhair_fallback or type
-end)
-
--- Хук для обновления трассера каждый кадр
-mod:hook(CLASS.PlayerUnitFirstPersonExtension, "update", function(func, self, unit, dt, t, ...)
-	func(self, unit, dt, t, ...)
-	
-	-- Обновляем систему трассера если она включена
-	if unit == mod.get_player_unit() and mod.update_tracer_system then
-		mod.update_tracer_system()
-	end
 end)

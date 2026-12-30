@@ -3,7 +3,8 @@ local mod = get_mod("PerspectivesRedux")
 local camera_handler = nil
 
 mod.get_player = function()
-	return Managers.player and Managers.player:local_player(1)
+	-- local_player вызывает Network.peer_id(); на загрузке мода сеть ещё не готова и движок падает
+	return Managers.player and Managers.player:local_player_safe(1)
 end
 
 mod.get_player_safe = function()
