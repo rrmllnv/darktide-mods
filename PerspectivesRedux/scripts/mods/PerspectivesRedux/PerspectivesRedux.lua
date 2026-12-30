@@ -187,6 +187,38 @@ local _current_wielded_slot = function()
 	return inventory_component.wielded_slot
 end
 
+local _ability_action_active = function(unit_data_extension, component_name)
+	if not unit_data_extension or not unit_data_extension:has_component(component_name) then
+		return false
+	end
+
+	local ability_action = unit_data_extension:read_component(component_name)
+	return ability_action and ability_action.current_action_name ~= "none"
+end
+
+local _effective_autoswitch_slot = function()
+	local unit = mod.get_player_unit()
+	if not unit then
+		return nil
+	end
+
+	local unit_data_extension = ScriptUnit.has_extension(unit, "unit_data_system")
+	if not unit_data_extension then
+		return _current_wielded_slot()
+	end
+
+	-- Блиц и боевая способность могут идти без смены слота оружия
+	if _ability_action_active(unit_data_extension, "grenade_ability_action") then
+		return "slot_grenade_ability"
+	end
+
+	if _ability_action_active(unit_data_extension, "combat_ability_action") then
+		return "slot_combat_ability"
+	end
+
+	return _current_wielded_slot()
+end
+
 local _apply_slot_autoswitch = function(slot_name)
 	last_applied_wielded_slot = slot_name
 	if slot_name and slot_name ~= "none" then
@@ -197,7 +229,7 @@ local _apply_slot_autoswitch = function(slot_name)
 end
 
 local _reapply_current_slot_autoswitch = function()
-	_apply_slot_autoswitch(_current_wielded_slot())
+	_apply_slot_autoswitch(_effective_autoswitch_slot())
 end
 
 local _clear_transient_perspective_reasons = function()
@@ -320,6 +352,7 @@ mod.on_setting_changed("autoswitch_slot_device")
 mod.on_setting_changed("autoswitch_slot_primary")
 mod.on_setting_changed("autoswitch_slot_secondary")
 mod.on_setting_changed("autoswitch_slot_grenade_ability")
+mod.on_setting_changed("autoswitch_slot_combat_ability")
 mod.on_setting_changed("autoswitch_slot_pocketable")
 mod.on_setting_changed("autoswitch_slot_pocketable_small")
 mod.on_setting_changed("autoswitch_slot_luggable")
@@ -447,6 +480,7 @@ mod:hook(CLASS.PlayerUnitCameraExtension, "_evaluate_camera_tree", function(func
 	local is_using_special_slot = false
 	local wielded_slot = nil
 	local grenade_ability_active = false
+	local combat_ability_active = false
 	if unit_data_extension then
 		local inventory_component = unit_data_extension:read_component("inventory")
 		if inventory_component then
@@ -455,15 +489,22 @@ mod:hook(CLASS.PlayerUnitCameraExtension, "_evaluate_camera_tree", function(func
 				or wielded_slot == "slot_pocketable" 
 				or wielded_slot == "slot_pocketable_small"
 				or wielded_slot == "slot_grenade_ability"
+				or wielded_slot == "slot_combat_ability"
 		end
 
 		-- Ножи, свисток и вспышка не берут slot_grenade_ability, но блиц всё равно активен
-		if unit_data_extension:has_component("grenade_ability_action") then
-			local grenade_ability_action = unit_data_extension:read_component("grenade_ability_action")
-			if grenade_ability_action and grenade_ability_action.current_action_name ~= "none" then
-				grenade_ability_active = true
-			end
+		if _ability_action_active(unit_data_extension, "grenade_ability_action") then
+			grenade_ability_active = true
 		end
+
+		if _ability_action_active(unit_data_extension, "combat_ability_action") then
+			combat_ability_active = true
+		end
+	end
+
+	if combat_ability_active then
+		is_using_special_slot = true
+		wielded_slot = "slot_combat_ability"
 	end
 
 	if grenade_ability_active then
@@ -636,6 +677,51 @@ mod:hook_safe(CLASS.PlayerUnitFirstPersonExtension, "init", function(self, exten
 	if self._is_local_unit then
 		_refresh_default_perspective()
 		mod.apply_perspective()
+	end
+end)
+
+local _lookaround_mod_available = function()
+	local lookaround_mod = get_mod("LookAround")
+	return lookaround_mod and lookaround_mod:is_enabled()
+end
+
+local _hide_lookaround_setting = function(view)
+	if _lookaround_mod_available() then
+		return
+	end
+
+	local category_name = mod:get_readable_name()
+	local settings_data = view._settings_category_widgets and view._settings_category_widgets[category_name]
+	if not settings_data then
+		return
+	end
+
+	local lookaround_title = mod:localize("use_lookaround_node")
+	local removed = false
+
+	for i = #settings_data, 1, -1 do
+		local data = settings_data[i]
+		local entry = data and data.entry
+		local widget = data and data.widget
+
+		if entry and entry.display_name == lookaround_title then
+			if widget and widget.name then
+				view:_unregister_widget_name(widget.name)
+			end
+
+			table.remove(settings_data, i)
+			removed = true
+		end
+	end
+
+	if removed and view._selected_category == category_name and view._selected_category_entry then
+		view:present_category_widgets(category_name, view._selected_category_entry)
+	end
+end
+
+mod:hook_safe(CLASS.BaseView, "update", function(self)
+	if self.view_name == "dmf_options_view" then
+		_hide_lookaround_setting(self)
 	end
 end)
 

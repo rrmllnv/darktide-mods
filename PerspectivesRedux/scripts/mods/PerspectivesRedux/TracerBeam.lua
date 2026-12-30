@@ -11,6 +11,9 @@ local MAX_RAYCAST_DISTANCE = 1000
 local world = nil
 local line_object = nil
 local is_enabled = false
+local last_num_shots = 0
+local last_shooting_end_time = nil
+local beam_expire_t = 0
 
 -- ============================================================================
 -- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -178,17 +181,76 @@ local _raycast_hit = function(position, direction)
 	return nil, position + direction * MAX_RAYCAST_DISTANCE
 end
 
+local _gameplay_time = function()
+	if Managers.time and Managers.time:has_timer("gameplay") then
+		return Managers.time:time("gameplay")
+	end
+
+	if Managers.time and Managers.time:has_timer("main") then
+		return Managers.time:time("main")
+	end
+
+	return 0
+end
+
+local _clear_beam = function()
+	if line_object and world then
+		LineObject.reset(line_object)
+		LineObject.dispatch(world, line_object)
+	end
+end
+
+-- Луч держится tracer_duration секунд после выстрела
+local _note_shot_and_check_visible = function()
+	local player_unit = mod.get_player_unit()
+	if not player_unit then
+		return false
+	end
+
+	local unit_data_extension = ScriptUnit.has_extension(player_unit, "unit_data_system")
+	if not unit_data_extension or not unit_data_extension:has_component("shooting_status") then
+		return false
+	end
+
+	local shooting_status = unit_data_extension:read_component("shooting_status")
+	if not shooting_status then
+		return false
+	end
+
+	local t = _gameplay_time()
+	local duration = mod:get("tracer_duration") or 0.1
+	local num_shots = shooting_status.num_shots or 0
+	local shooting = shooting_status.shooting
+	local shooting_end_time = shooting_status.shooting_end_time
+	local shot_happened = shooting
+		or num_shots > last_num_shots
+		or (shooting_end_time ~= last_shooting_end_time and shooting_end_time and shooting_end_time > 0 and num_shots > 0)
+
+	if shot_happened then
+		beam_expire_t = t + duration
+	end
+
+	last_num_shots = num_shots
+	last_shooting_end_time = shooting_end_time
+
+	return t <= beam_expire_t
+end
+
 -- Обновить отрисовку луча
 local _update_beam = function()
 	if not line_object or not world or not is_enabled then
+		return
+	end
+
+	if not _note_shot_and_check_visible() then
+		_clear_beam()
 		return
 	end
 	
 	-- Получаем позицию и направление прицеливания
 	local position, direction = _get_aim_data()
 	if not position or not direction then
-		LineObject.reset(line_object)
-		LineObject.dispatch(world, line_object)
+		_clear_beam()
 		return
 	end
 	
@@ -243,6 +305,9 @@ end
 -- Включить/выключить систему
 mod.set_tracer_enabled = function(enabled)
 	is_enabled = enabled
+	last_num_shots = 0
+	last_shooting_end_time = nil
+	beam_expire_t = 0
 	if enabled then
 		-- При включении сразу пытаемся инициализировать систему
 		_init_tracer_system()

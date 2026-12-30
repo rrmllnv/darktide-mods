@@ -212,6 +212,12 @@ end
 						options       = table.clone(autoswitch_options),
 					},
 					{
+						setting_id    = "autoswitch_slot_combat_ability",
+						type          = "dropdown",
+						default_value = 0,
+						options       = table.clone(autoswitch_options),
+					},
+					{
 						setting_id    = "autoswitch_slot_pocketable",
 						type          = "dropdown",
 						default_value = 0,
@@ -279,6 +285,7 @@ end
 					{
 						setting_id      = "tracer_duration",
 						type            = "numeric",
+						tooltip         = "tracer_duration_description",
 						default_value   = 0.1,
 						range           = { 0.01, 1.0 },
 						decimals_number = 2,

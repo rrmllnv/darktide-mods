@@ -203,6 +203,10 @@ local loc = {
 		en = Localize("loc_ingame_grenade_ability"),
 		ru = Localize("loc_ingame_grenade_ability"),
 	},
+	autoswitch_slot_combat_ability = {
+		en = Localize("loc_ingame_combat_ability"),
+		ru = Localize("loc_ingame_combat_ability"),
+	},
 	autoswitch_slot_pocketable = {
 		en = Localize("loc_ingame_wield_3_v2"),
 		ru = Localize("loc_ingame_wield_3_v2"),
@@ -284,6 +288,11 @@ local loc = {
 		en = "Tracer Duration",
 		ru = "Длительность луча",
 		["zh-cn"] = "轨迹持续时间",
+	},
+	tracer_duration_description = {
+		en = "How long the tracer beam stays visible after a shot.",
+		ru = "Сколько секунд луч остаётся видимым после выстрела.",
+		["zh-cn"] = "射击后轨迹保持可见的时间。",
 	},
 	tracer_color_r = {
 		en = "Tracer Color (Red)",
