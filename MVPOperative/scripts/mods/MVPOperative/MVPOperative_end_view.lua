@@ -45,26 +45,6 @@ local function title_name_id(index)
 	return "title_name_" .. index
 end
 
-local function ensure_package_loaded(package_name, reference_name)
-	if not Managers.package then
-		return
-	end
-
-	if Managers.package:has_loaded(package_name) then
-		return
-	end
-
-	if Managers.package:is_loading(package_name) then
-		return
-	end
-
-	Managers.package:load(package_name, reference_name, nil, true)
-end
-
-mod.ensure_title_preview_packages = function()
-	ensure_package_loaded("packages/ui/views/end_view/end_view", "MVPOperative_title_preview_end_view")
-end
-
 local function definition_has_pass(player_panel_definition, style_id)
 	local passes = player_panel_definition and player_panel_definition.passes
 	if not passes then

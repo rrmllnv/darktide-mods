@@ -208,6 +208,17 @@ return {
 					title_icon_dropdown("title_icon_exterminator"),
 				},
 			},
+			{
+				setting_id = "debug_settings",
+				type = "group",
+				sub_widgets = {
+					{
+						setting_id = "debug_enabled",
+						type = "checkbox",
+						default_value = false,
+					},
+				},
+			},
 		},
 	},
 }

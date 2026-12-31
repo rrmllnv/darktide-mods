@@ -7,6 +7,7 @@ mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_collector")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_calculator")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_title_icons")
 mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_end_view")
+mod:io_dofile("MVPOperative/scripts/mods/MVPOperative/MVPOperative_debug")
 
 mod:hook_require("scripts/ui/views/end_view/end_view_styles", function(view_styles)
 	mod.install_end_view_styles(view_styles)
@@ -54,10 +55,10 @@ mod:register_hud_element({
 	},
 })
 
-mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_title_preview")
+mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative_debug")
 mod:register_hud_element({
-	class_name = "HudElementMvpTitlePreview",
-	filename = "MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_title_preview",
+	class_name = "HudElementMvpOperativeDebug",
+	filename = "MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative_debug",
 	use_hud_scale = false,
 	visibility_groups = {
 		"alive",
@@ -67,8 +68,8 @@ mod:register_hud_element({
 
 mod:hook_require("scripts/managers/ui/ui_hud", function()
 	mod:hook(CLASS.UIHud, "draw", function(func, self, dt, t, input_service)
-		if mod.place_title_preview_under_tactical_overlay then
-			mod.place_title_preview_under_tactical_overlay(self)
+		if mod.place_debug_hud_under_tactical_overlay then
+			mod.place_debug_hud_under_tactical_overlay(self)
 		end
 
 		return func(self, dt, t, input_service)

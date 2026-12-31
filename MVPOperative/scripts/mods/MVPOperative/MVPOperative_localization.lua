@@ -203,6 +203,14 @@ return {
 		en = "Icons Only",
 		ru = "Только иконки",
 	},
+	debug_settings = {
+		en = "Debug",
+		ru = "Отладка",
+	},
+	debug_enabled = {
+		en = "Debug",
+		ru = "Отладка",
+	},
 	title_icon_settings = {
 		en = "Title Icons",
 		ru = "Иконки титулов",
