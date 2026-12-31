@@ -197,11 +197,6 @@ return {
 				setting_id = "title_icon_settings",
 				type = "group",
 				sub_widgets = {
-					{
-						setting_id = "end_view_show_title_background",
-						type = "checkbox",
-						default_value = true,
-					},
 					title_icon_dropdown("title_icon_mvp"),
 					title_icon_dropdown("title_icon_executioner"),
 					title_icon_dropdown("title_icon_monster_slayer"),

@@ -207,10 +207,6 @@ return {
 		en = "Title Icons",
 		ru = "Иконки титулов",
 	},
-	end_view_show_title_background = {
-		en = "Show title background in end view",
-		ru = "Показывать общий фон титулов в конце миссии",
-	},
 	title_icon_mvp = {
 		en = "MVP Icon",
 		ru = "Иконка MVP",

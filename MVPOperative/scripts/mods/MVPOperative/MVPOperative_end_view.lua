@@ -2,56 +2,32 @@ local mod = get_mod("MVPOperative")
 
 local UIWidget = mod:original_require("scripts/managers/ui/ui_widget")
 local UIFontSettings = mod:original_require("scripts/managers/ui/ui_font_settings")
-local EndViewStyles = mod:original_require("scripts/ui/views/end_view/end_view_styles")
+local Text = mod:original_require("scripts/utilities/ui/text")
 
 local MAX_TITLE_PANELS = 8
 local MVP_LABEL_FONT_SIZE = 40
 local MVP_LABEL_HEIGHT = 48
 local MVP_LABEL_OFFSET_Y = -92
-local MVP_HEADER_HEIGHT = 85
-local MVP_HEADER_OFFSET_Y = -101
+local MVP_SCORE_FONT_SIZE = 28
+local MVP_SCORE_HEIGHT = 36
+local MVP_SCORE_GAP = 10
 local TITLE_ICON_FONT_SIZE = 56
 local TITLE_ICON_HEIGHT = 64
+local TITLE_ICON_GAP = 4
+local TITLE_BLOCK_GAP = 6
 local TITLE_NAME_FONT_SIZE = 18
 local TITLE_NAME_LINE_SPACING = 1.15
 local TITLE_NAME_LINE_HEIGHT = TITLE_NAME_FONT_SIZE * TITLE_NAME_LINE_SPACING
 local TITLE_NAME_MAX_LINES = 2
+local TITLE_NAME_SEPARATOR = " · "
+local TITLE_NAMES_PER_LINE_MAX = 3
+local TITLE_WORDS_PER_LINE_MAX = 4
 local TITLE_PANEL_WIDTH = 128
-local TITLE_PANEL_GAP = 4
-local TITLE_ROW_GAP = 4
 local LABEL_BLOCK_BOTTOM_Y = -52
 local LABEL_WIDTH = 440
-local TITLE_BACKGROUND_MATERIAL = "content/ui/materials/backgrounds/terminal_basic"
-local TITLE_FRAME_TOP_MATERIAL = "content/ui/materials/frames/end_of_round/reward_default_upper"
-local TITLE_FRAME_MIDDLE_MATERIAL = "content/ui/materials/frames/end_of_round/reward_default_middle"
-local TITLE_FRAME_BOTTOM_MATERIAL = "content/ui/materials/frames/end_of_round/reward_default_lower"
-local TITLE_FRAME_PACKAGE = "packages/ui/views/end_player_view/end_player_view"
-local TITLE_FRAME_PACKAGE_REFERENCE = "MVPOperative_title_frame"
-local TITLE_CARD_NATIVE_WIDTH = 530
-local TITLE_CARD_MAX_WIDTH = EndViewStyles.panel_size[1]
-local TITLE_CARD_CONTENT_MARGIN = 40
-local TITLE_CARD_FOLDED_HEIGHT = 65
-local TITLE_FRAME_TOP_HEIGHT = 200
-local TITLE_FRAME_TOP_OFFSET_Y = -180
-local TITLE_FRAME_MIDDLE_OFFSET_Y = -40
-local TITLE_FRAME_MIDDLE_SIZE_ADDITION_Y = -20
-local TITLE_FRAME_BOTTOM_HEIGHT = 53
-local TITLE_CARD_RECT_OFFSET_Y = 0
-local TITLE_CARD_RECT_SIZE_ADDITION_X = -30
-local TITLE_CARD_RECT_SIZE_ADDITION_Y = -20
-local TITLE_CARD_BG_OFFSET_Y = -6
-local TITLE_CARD_BG_SIZE_ADDITION_X = -16
-local TITLE_CARD_BG_SIZE_ADDITION_Y = -4
-local TITLE_BACKGROUND_RECT_Z = 1
-local TITLE_BACKGROUND_Z = 2
-local TITLE_FRAME_MIDDLE_Z = 3
-local TITLE_FRAME_EDGE_Z = 4
 local TITLE_CONTENT_Z = 5
-local TITLE_CARD_RECT_ID = "title_card_rect"
-local TITLE_CARD_BG_ID = "title_card_bg"
-local TITLE_CARD_FRAME_TOP_ID = "title_card_frame_top"
-local TITLE_CARD_FRAME_MIDDLE_ID = "title_card_frame_middle"
-local TITLE_CARD_FRAME_BOTTOM_ID = "title_card_frame_bottom"
+local TITLE_NAMES_ID = "title_names_line"
+local MVP_SCORE_ID = "mvp_score"
 
 local function max_title_panels()
 	if mod.TITLE_DEFINITIONS then
@@ -67,14 +43,6 @@ end
 
 local function title_name_id(index)
 	return "title_name_" .. index
-end
-
-local function title_background_id(index)
-	return "title_bg_" .. index
-end
-
-local function title_background_rect_id(index)
-	return "title_bg_rect_" .. index
 end
 
 local function ensure_package_loaded(package_name, reference_name)
@@ -93,13 +61,8 @@ local function ensure_package_loaded(package_name, reference_name)
 	Managers.package:load(package_name, reference_name, nil, true)
 end
 
-mod.ensure_title_frame_package = function()
-	ensure_package_loaded(TITLE_FRAME_PACKAGE, TITLE_FRAME_PACKAGE_REFERENCE)
-end
-
 mod.ensure_title_preview_packages = function()
 	ensure_package_loaded("packages/ui/views/end_view/end_view", "MVPOperative_title_preview_end_view")
-	mod.ensure_title_frame_package()
 end
 
 local function definition_has_pass(player_panel_definition, style_id)
@@ -134,6 +97,7 @@ local function mvp_label_style()
 		LABEL_WIDTH,
 		MVP_LABEL_HEIGHT,
 	}
+	style.drop_shadow = true
 	style.material = UIFontSettings.header_1.material
 	style.text_color = Color.white(255, true)
 	style.default_color = Color.white(255, true)
@@ -142,105 +106,30 @@ local function mvp_label_style()
 	return style
 end
 
-local function title_background_rect_style()
-	return {
-		horizontal_alignment = "center",
-		visible = false,
-		offset = {
-			0,
-			LABEL_BLOCK_BOTTOM_Y - TITLE_ICON_HEIGHT - TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
-			TITLE_BACKGROUND_RECT_Z,
-		},
-		size = {
-			TITLE_PANEL_WIDTH,
-			TITLE_ICON_HEIGHT + TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
-		},
-		color = {
-			64,
-			0,
-			0,
-			0,
-		},
-	}
-end
+local function mvp_score_style()
+	local style = table.clone(UIFontSettings.body)
 
-local function title_background_style()
-	return {
-		horizontal_alignment = "center",
-		visible = false,
-		offset = {
-			0,
-			LABEL_BLOCK_BOTTOM_Y - TITLE_ICON_HEIGHT - TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
-			TITLE_BACKGROUND_Z,
-		},
-		size = {
-			TITLE_PANEL_WIDTH,
-			TITLE_ICON_HEIGHT + TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
-		},
-		color = {
-			255,
-			101,
-			145,
-			102,
-		},
+	style.font_size = MVP_SCORE_FONT_SIZE
+	style.font_type = "proxima_nova_bold"
+	style.drop_shadow = true
+	style.text_horizontal_alignment = "left"
+	style.text_vertical_alignment = "center"
+	style.horizontal_alignment = "center"
+	style.offset = {
+		0,
+		MVP_LABEL_OFFSET_Y,
+		TITLE_CONTENT_Z,
 	}
-end
+	style.size = {
+		LABEL_WIDTH,
+		MVP_SCORE_HEIGHT,
+	}
+	style.material = UIFontSettings.header_1.material
+	style.text_color = Color.white(255, true)
+	style.default_color = Color.white(255, true)
+	style.color = Color.white(255, true)
 
-local function title_card_rect_style()
-	return {
-		horizontal_alignment = "center",
-		visible = false,
-		offset = {
-			0,
-			LABEL_BLOCK_BOTTOM_Y,
-			TITLE_BACKGROUND_RECT_Z,
-		},
-		size = {
-			TITLE_PANEL_WIDTH,
-			TITLE_ICON_HEIGHT,
-		},
-		color = Color.terminal_background(150, true),
-	}
-end
-
-local function title_card_background_style()
-	return {
-		horizontal_alignment = "center",
-		scale_to_material = false,
-		visible = false,
-		offset = {
-			0,
-			LABEL_BLOCK_BOTTOM_Y,
-			TITLE_BACKGROUND_Z,
-		},
-		size = {
-			TITLE_PANEL_WIDTH,
-			TITLE_ICON_HEIGHT,
-		},
-		color = Color.terminal_grid_background(nil, true),
-	}
-end
-
-local function title_card_frame_style(z)
-	return {
-		horizontal_alignment = "center",
-		visible = false,
-		offset = {
-			0,
-			LABEL_BLOCK_BOTTOM_Y,
-			z,
-		},
-		size = {
-			TITLE_PANEL_WIDTH,
-			TITLE_ICON_HEIGHT,
-		},
-		color = {
-			255,
-			255,
-			255,
-			255,
-		},
-	}
+	return style
 end
 
 local function title_icon_style()
@@ -248,6 +137,7 @@ local function title_icon_style()
 
 	style.font_size = TITLE_ICON_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
+	style.drop_shadow = true
 	style.text_horizontal_alignment = "center"
 	style.text_vertical_alignment = "center"
 	style.horizontal_alignment = "center"
@@ -273,6 +163,7 @@ local function title_name_style()
 
 	style.font_size = TITLE_NAME_FONT_SIZE
 	style.font_type = "proxima_nova_bold"
+	style.drop_shadow = true
 	style.line_spacing = TITLE_NAME_LINE_SPACING
 	style.text_horizontal_alignment = "center"
 	style.text_vertical_alignment = "center"
@@ -283,11 +174,22 @@ local function title_name_style()
 		TITLE_CONTENT_Z,
 	}
 	style.size = {
-		TITLE_PANEL_WIDTH,
+		LABEL_WIDTH,
 		TITLE_NAME_LINE_HEIGHT * TITLE_NAME_MAX_LINES,
 	}
 	style.text_color = Color.text_default(255, true)
 	style.default_color = Color.text_default(255, true)
+
+	return style
+end
+
+local function title_names_line_style()
+	local style = title_name_style()
+
+	style.size = {
+		LABEL_WIDTH,
+		TITLE_NAME_LINE_HEIGHT,
+	}
 
 	return style
 end
@@ -327,84 +229,12 @@ local function add_label_pass(player_panel_definition, style_id, value_id, style
 	})
 end
 
-local function add_background_rect_pass(player_panel_definition, style_id, style)
-	if not player_panel_definition then
-		return
-	end
-
-	if definition_has_pass(player_panel_definition, style_id) then
-		if style then
-			player_panel_definition.style[style_id] = style
-		end
-		return
-	end
-
-	UIWidget.add_definition_pass(player_panel_definition, {
-		pass_type = "rect",
-		style_id = style_id,
-		style = style,
-	})
-end
-
-local function add_background_pass(player_panel_definition, style_id, value_id, style)
-	if not player_panel_definition then
-		return
-	end
-
-	if definition_has_pass(player_panel_definition, style_id) then
-		if style then
-			player_panel_definition.style[style_id] = style
-		end
-		return
-	end
-
-	UIWidget.add_definition_pass(player_panel_definition, {
-		pass_type = "texture",
-		style_id = style_id,
-		value_id = value_id,
-		value = TITLE_BACKGROUND_MATERIAL,
-		style = style,
-	})
-end
-
-local function add_texture_pass(player_panel_definition, style_id, value_id, material, style)
-	if not player_panel_definition then
-		return
-	end
-
-	if definition_has_pass(player_panel_definition, style_id) then
-		if style then
-			player_panel_definition.style[style_id] = style
-		end
-		return
-	end
-
-	UIWidget.add_definition_pass(player_panel_definition, {
-		pass_type = "texture",
-		style_id = style_id,
-		value_id = value_id,
-		value = material,
-		style = style,
-	})
-end
-
 local function install_title_panel_styles(view_styles)
 	add_label_style(view_styles, "mvp_label", mvp_label_style)
-	add_label_style(view_styles, TITLE_CARD_RECT_ID, title_card_rect_style)
-	add_label_style(view_styles, TITLE_CARD_BG_ID, title_card_background_style)
-	add_label_style(view_styles, TITLE_CARD_FRAME_TOP_ID, function()
-		return title_card_frame_style(TITLE_FRAME_EDGE_Z)
-	end)
-	add_label_style(view_styles, TITLE_CARD_FRAME_MIDDLE_ID, function()
-		return title_card_frame_style(TITLE_FRAME_MIDDLE_Z)
-	end)
-	add_label_style(view_styles, TITLE_CARD_FRAME_BOTTOM_ID, function()
-		return title_card_frame_style(TITLE_FRAME_EDGE_Z)
-	end)
+	add_label_style(view_styles, MVP_SCORE_ID, mvp_score_style)
+	add_label_style(view_styles, TITLE_NAMES_ID, title_names_line_style)
 
 	for index = 1, max_title_panels() do
-		add_label_style(view_styles, title_background_rect_id(index), title_background_rect_style)
-		add_label_style(view_styles, title_background_id(index), title_background_style)
 		add_label_style(view_styles, title_icon_id(index), title_icon_style)
 		add_label_style(view_styles, title_name_id(index), title_name_style)
 	end
@@ -415,21 +245,9 @@ local function install_title_panel_passes(player_panel_definition, view_styles)
 		return
 	end
 
-	for index = 1, max_title_panels() do
-		local background_rect_id = title_background_rect_id(index)
-		local background_id = title_background_id(index)
-
-		add_background_rect_pass(player_panel_definition, background_rect_id, view_styles[background_rect_id])
-		add_background_pass(player_panel_definition, background_id, background_id, view_styles[background_id])
-	end
-
-	add_background_rect_pass(player_panel_definition, TITLE_CARD_RECT_ID, view_styles[TITLE_CARD_RECT_ID])
-	add_texture_pass(player_panel_definition, TITLE_CARD_BG_ID, TITLE_CARD_BG_ID, TITLE_BACKGROUND_MATERIAL, view_styles[TITLE_CARD_BG_ID])
-	add_texture_pass(player_panel_definition, TITLE_CARD_FRAME_MIDDLE_ID, TITLE_CARD_FRAME_MIDDLE_ID, TITLE_FRAME_MIDDLE_MATERIAL, view_styles[TITLE_CARD_FRAME_MIDDLE_ID])
-	add_texture_pass(player_panel_definition, TITLE_CARD_FRAME_TOP_ID, TITLE_CARD_FRAME_TOP_ID, TITLE_FRAME_TOP_MATERIAL, view_styles[TITLE_CARD_FRAME_TOP_ID])
-	add_texture_pass(player_panel_definition, TITLE_CARD_FRAME_BOTTOM_ID, TITLE_CARD_FRAME_BOTTOM_ID, TITLE_FRAME_BOTTOM_MATERIAL, view_styles[TITLE_CARD_FRAME_BOTTOM_ID])
-
 	add_label_pass(player_panel_definition, "mvp_label", "mvp_label", view_styles.mvp_label)
+	add_label_pass(player_panel_definition, MVP_SCORE_ID, MVP_SCORE_ID, view_styles[MVP_SCORE_ID])
+	add_label_pass(player_panel_definition, TITLE_NAMES_ID, TITLE_NAMES_ID, view_styles[TITLE_NAMES_ID])
 
 	for index = 1, max_title_panels() do
 		local icon_id = title_icon_id(index)
@@ -570,10 +388,6 @@ local function show_title_names()
 	return display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT or display_mode == mod.TITLE_DISPLAY_MODE_TEXT_ONLY
 end
 
-local function show_title_card_background()
-	return mod:get("end_view_show_title_background") ~= false
-end
-
 local function localized_mvp_text()
 	local mvp_text = mod:localize("end_view_mvp_label")
 
@@ -589,101 +403,100 @@ local function localized_mvp_text()
 	return mvp_text
 end
 
-local function wrap_title_name(title_text)
-	if not title_text or title_text == "" then
+local function measure_text(ui_renderer, style, text)
+	if not ui_renderer or not style or not text or text == "" then
+		return 0
+	end
+
+	local width = Text.text_width(ui_renderer, text, style)
+
+	return (width or 0) * 1.12
+end
+
+local function mvp_score_text(account_id)
+	if not account_id then
+		return ""
+	end
+
+	local results = mod.recalculate()
+	local settings = results and results.settings
+	local player_result = results and results.players and results.players[account_id]
+	if not settings or not player_result then
+		return ""
+	end
+
+	local total_display_score = 0
+	for _, result in pairs(results.players) do
+		total_display_score = total_display_score + math.max(0, result.final_score or 0)
+	end
+
+	local score_text
+	if settings.mvp_score_display == "points" then
+		score_text = string.format("%.2f", player_result.final_score or 0)
+	elseif total_display_score <= 0 then
+		score_text = "0.00%"
+	else
+		score_text = string.format("%.2f%%", math.max(0, player_result.final_score or 0) / total_display_score * 100)
+	end
+
+	return "x" .. score_text
+end
+
+local function preview_mvp_score_text()
+	local local_player = Managers.player and Managers.player:local_player(1)
+	local account_id = local_player and mod.player_account_id(local_player)
+
+	return mvp_score_text(account_id)
+end
+
+local function title_word_count(title_name)
+	local count = 0
+
+	if not title_name or title_name == "" then
+		return 0
+	end
+
+	for _ in string.gmatch(title_name, "[^%s]+") do
+		count = count + 1
+	end
+
+	return count
+end
+
+local function pack_title_name_lines(title_ids)
+	local lines = {}
+	local current_names = {}
+	local current_title_count = 0
+	local current_word_count = 0
+
+	for index = 1, #title_ids do
+		local title_name = mod:localize(title_ids[index])
+		local word_count = title_word_count(title_name)
+		local next_title_count = current_title_count + 1
+		local next_word_count = current_word_count + word_count
+		local exceeds_line = current_title_count > 0 and (next_title_count > TITLE_NAMES_PER_LINE_MAX or next_word_count > TITLE_WORDS_PER_LINE_MAX)
+
+		if exceeds_line then
+			lines[#lines + 1] = table.concat(current_names, TITLE_NAME_SEPARATOR)
+			current_names = {}
+			current_title_count = 0
+			current_word_count = 0
+		end
+
+		current_names[#current_names + 1] = title_name
+		current_title_count = current_title_count + 1
+		current_word_count = current_word_count + word_count
+	end
+
+	if current_title_count > 0 then
+		lines[#lines + 1] = table.concat(current_names, TITLE_NAME_SEPARATOR)
+	end
+
+	if #lines == 0 then
 		return "", 0
 	end
 
-	local words = {}
-	for word in string.gmatch(title_text, "[^%s]+") do
-		words[#words + 1] = word
-	end
-
-	if #words <= 1 then
-		return title_text, 1
-	end
-
-	local second_line = words[2]
-	for i = 3, #words do
-		second_line = second_line .. " " .. words[i]
-	end
-
-	return words[1] .. "\n" .. second_line, TITLE_NAME_MAX_LINES
-end
-
-local function title_grid_slots(title_count)
-	local slots = {}
-	local next_index = 1
-	local row_index = 1
-	local pair_count = 0
-
-	if title_count <= 0 then
-		return slots, 0
-	end
-
-	pair_count = math.floor(title_count / 2)
-
-	for pair_index = 1, pair_count do
-		slots[next_index] = {
-			column = "left",
-			row = row_index,
-		}
-		next_index = next_index + 1
-
-		slots[next_index] = {
-			column = "right",
-			row = row_index,
-		}
-		next_index = next_index + 1
-		row_index = row_index + 1
-	end
-
-	if title_count % 2 == 1 then
-		slots[next_index] = {
-			column = "center",
-			row = row_index,
-		}
-		row_index = row_index + 1
-	end
-
-	return slots, row_index - 1
-end
-
-local function panel_offset_x(column)
-	local half_span = (TITLE_PANEL_WIDTH + TITLE_PANEL_GAP) / 2
-
-	if column == "left" then
-		return -half_span
-	end
-
-	if column == "right" then
-		return half_span
-	end
-
-	return 0
-end
-
-local function title_panel_height(name_line_count)
-	local height = 0
-
-	if show_title_icons() then
-		height = height + TITLE_ICON_HEIGHT
-	end
-
-	if show_title_names() then
-		local used_lines = name_line_count
-		if used_lines < 1 then
-			used_lines = 1
-		end
-
-		height = height + used_lines * TITLE_NAME_LINE_HEIGHT
-	end
-
-	if height <= 0 then
-		height = TITLE_NAME_LINE_HEIGHT
-	end
-
-	return height
+	return table.concat(lines, "\n"), #lines
 end
 
 local function apply_title_color(widget)
@@ -707,26 +520,11 @@ local function apply_title_color(widget)
 			title_style.default_color = table.clone(source_color)
 		end
 	end
-end
 
-local function hide_title_card(widget)
-	if not widget or not widget.style then
-		return
-	end
-
-	local card_ids = {
-		TITLE_CARD_RECT_ID,
-		TITLE_CARD_BG_ID,
-		TITLE_CARD_FRAME_TOP_ID,
-		TITLE_CARD_FRAME_MIDDLE_ID,
-		TITLE_CARD_FRAME_BOTTOM_ID,
-	}
-
-	for i = 1, #card_ids do
-		local card_style = widget.style[card_ids[i]]
-		if card_style then
-			card_style.visible = false
-		end
+	local names_style = widget.style[TITLE_NAMES_ID]
+	if names_style then
+		names_style.text_color = table.clone(source_color)
+		names_style.default_color = table.clone(source_color)
 	end
 end
 
@@ -735,30 +533,12 @@ local function clear_title_panels(widget)
 		return
 	end
 
-	hide_title_card(widget)
-
-	widget.content[TITLE_CARD_BG_ID] = TITLE_BACKGROUND_MATERIAL
-	widget.content[TITLE_CARD_FRAME_TOP_ID] = TITLE_FRAME_TOP_MATERIAL
-	widget.content[TITLE_CARD_FRAME_MIDDLE_ID] = TITLE_FRAME_MIDDLE_MATERIAL
-	widget.content[TITLE_CARD_FRAME_BOTTOM_ID] = TITLE_FRAME_BOTTOM_MATERIAL
-
 	for index = 1, max_title_panels() do
 		local icon_id = title_icon_id(index)
 		local name_id = title_name_id(index)
-		local background_id = title_background_id(index)
-		local background_rect_id = title_background_rect_id(index)
 
 		widget.content[icon_id] = ""
 		widget.content[name_id] = ""
-		widget.content[background_id] = TITLE_BACKGROUND_MATERIAL
-
-		if widget.style[background_rect_id] then
-			widget.style[background_rect_id].visible = false
-		end
-
-		if widget.style[background_id] then
-			widget.style[background_id].visible = false
-		end
 
 		if widget.style[icon_id] then
 			widget.style[icon_id].offset[1] = 0
@@ -773,217 +553,150 @@ local function clear_title_panels(widget)
 	end
 end
 
-local function title_card_width()
-	local content_width = 2 * TITLE_PANEL_WIDTH + TITLE_PANEL_GAP
-	local card_width = content_width + TITLE_CARD_CONTENT_MARGIN * 2
-
-	if card_width > TITLE_CARD_MAX_WIDTH then
-		card_width = TITLE_CARD_MAX_WIDTH
-	end
-
-	return card_width
-end
-
-local function title_card_scale(card_width)
-	return card_width / TITLE_CARD_NATIVE_WIDTH
-end
-
-local function title_card_height(content_height, scale)
-	local card_height = TITLE_CARD_CONTENT_MARGIN * scale + content_height + TITLE_FRAME_BOTTOM_HEIGHT * scale
-	local folded_height = TITLE_CARD_FOLDED_HEIGHT * scale
-
-	if card_height < folded_height then
-		card_height = folded_height
-	end
-
-	return card_height
-end
-
-local function apply_title_card(widget, card_top, card_width, card_height, scale)
-	if not widget or not widget.style then
-		hide_title_card(widget)
-		return card_top
-	end
-
-	local rect_style = widget.style[TITLE_CARD_RECT_ID]
-	local background_style = widget.style[TITLE_CARD_BG_ID]
-	local frame_top_style = widget.style[TITLE_CARD_FRAME_TOP_ID]
-	local frame_middle_style = widget.style[TITLE_CARD_FRAME_MIDDLE_ID]
-	local frame_bottom_style = widget.style[TITLE_CARD_FRAME_BOTTOM_ID]
-	local middle_height = card_height + TITLE_FRAME_MIDDLE_SIZE_ADDITION_Y * scale
-	local bottom_height = TITLE_FRAME_BOTTOM_HEIGHT * scale
-
-	if middle_height < 1 then
-		middle_height = 1
-	end
-
-	if widget.content then
-		widget.content[TITLE_CARD_BG_ID] = TITLE_BACKGROUND_MATERIAL
-		widget.content[TITLE_CARD_FRAME_TOP_ID] = TITLE_FRAME_TOP_MATERIAL
-		widget.content[TITLE_CARD_FRAME_MIDDLE_ID] = TITLE_FRAME_MIDDLE_MATERIAL
-		widget.content[TITLE_CARD_FRAME_BOTTOM_ID] = TITLE_FRAME_BOTTOM_MATERIAL
-	end
-
-	if rect_style then
-		rect_style.visible = true
-		rect_style.offset[1] = 0
-		rect_style.offset[2] = card_top + TITLE_CARD_RECT_OFFSET_Y * scale
-		rect_style.size[1] = card_width + TITLE_CARD_RECT_SIZE_ADDITION_X * scale
-		rect_style.size[2] = card_height + TITLE_CARD_RECT_SIZE_ADDITION_Y * scale
-	end
-
-	if background_style then
-		background_style.visible = true
-		background_style.offset[1] = 0
-		background_style.offset[2] = card_top + TITLE_CARD_BG_OFFSET_Y * scale
-		background_style.size[1] = card_width + TITLE_CARD_BG_SIZE_ADDITION_X * scale
-		background_style.size[2] = card_height + TITLE_CARD_BG_SIZE_ADDITION_Y * scale
-	end
-
-	if frame_top_style then
-		frame_top_style.visible = true
-		frame_top_style.offset[1] = 0
-		frame_top_style.offset[2] = card_top + TITLE_FRAME_TOP_OFFSET_Y * scale
-		frame_top_style.size[1] = card_width
-		frame_top_style.size[2] = TITLE_FRAME_TOP_HEIGHT * scale
-	end
-
-	if frame_middle_style then
-		frame_middle_style.visible = true
-		frame_middle_style.offset[1] = 0
-		frame_middle_style.offset[2] = card_top + card_height + TITLE_FRAME_MIDDLE_OFFSET_Y * scale - middle_height
-		frame_middle_style.size[1] = card_width
-		frame_middle_style.size[2] = middle_height
-	end
-
-	if frame_bottom_style then
-		frame_bottom_style.visible = true
-		frame_bottom_style.offset[1] = 0
-		frame_bottom_style.offset[2] = card_top + card_height - bottom_height
-		frame_bottom_style.size[1] = card_width
-		frame_bottom_style.size[2] = bottom_height
-	end
-
-	return card_top + TITLE_FRAME_TOP_OFFSET_Y * scale
-end
-
-local function apply_title_panel_layout(widget, title_panels, has_mvp)
+local function apply_title_panel_layout(widget, title_panels, has_mvp, ui_renderer)
 	if not widget or not widget.style then
 		return
 	end
 
 	local title_count = title_panels and #title_panels or 0
-	local slots, row_count = title_grid_slots(title_count)
-	local row_name_lines = {}
-	local row_heights = {}
-
-	for row = 1, row_count do
-		row_name_lines[row] = 1
+	local show_icons = show_title_icons() and title_count > 0
+	local show_names = show_title_names() and widget.content and widget.content[TITLE_NAMES_ID] and widget.content[TITLE_NAMES_ID] ~= ""
+	local name_line_count = 1
+	if show_names and title_panels and title_panels.name_line_count and title_panels.name_line_count > 0 then
+		name_line_count = title_panels.name_line_count
 	end
 
-	for index = 1, title_count do
-		local slot = slots[index]
-		local panel = title_panels[index]
-		if slot and panel and panel.name_line_count and panel.name_line_count > row_name_lines[slot.row] then
-			row_name_lines[slot.row] = panel.name_line_count
+	local names_height = 0
+	if show_names then
+		names_height = name_line_count * TITLE_NAME_LINE_HEIGHT
+	end
+
+	local current_bottom = LABEL_BLOCK_BOTTOM_Y
+
+	local names_style = widget.style[TITLE_NAMES_ID]
+	if names_style then
+		if show_names then
+			names_style.offset[1] = 0
+			names_style.offset[2] = current_bottom - names_height
+			names_style.size[1] = LABEL_WIDTH
+			names_style.size[2] = names_height
+			current_bottom = names_style.offset[2] - TITLE_BLOCK_GAP
+		else
+			names_style.offset[2] = LABEL_BLOCK_BOTTOM_Y
 		end
 	end
 
-	for row = 1, row_count do
-		row_heights[row] = title_panel_height(row_name_lines[row])
+	local icon_count = 0
+	if show_icons then
+		icon_count = title_count
 	end
 
-	local content_height = 0
-	for row = 1, row_count do
-		content_height = content_height + row_heights[row]
-		if row > 1 then
-			content_height = content_height + TITLE_ROW_GAP
+	local icon_slot = TITLE_ICON_HEIGHT
+	if icon_count > 0 then
+		local available_width = LABEL_WIDTH
+		local gaps_width = TITLE_ICON_GAP * math.max(icon_count - 1, 0)
+		icon_slot = math.min(TITLE_ICON_HEIGHT, (available_width - gaps_width) / icon_count)
+	end
+
+	local icon_row_width = 0
+	if icon_count > 0 then
+		icon_row_width = icon_count * icon_slot + TITLE_ICON_GAP * math.max(icon_count - 1, 0)
+	end
+
+	local icon_row_left = -icon_row_width * 0.5
+	local icon_font_size = TITLE_ICON_FONT_SIZE
+	if icon_slot < TITLE_ICON_FONT_SIZE then
+		icon_font_size = math.max(icon_slot - 2, 1)
+	end
+
+	for index = 1, max_title_panels() do
+		local icon_style = widget.style[title_icon_id(index)]
+		local name_style = widget.style[title_name_id(index)]
+
+		if name_style then
+			name_style.offset[1] = 0
+			name_style.offset[2] = LABEL_BLOCK_BOTTOM_Y
 		end
-	end
 
-	local card_bottom = LABEL_BLOCK_BOTTOM_Y
-	local card_width = 0
-	local card_height = 0
-	local card_scale = 1
-	local card_top = card_bottom
-	local current_bottom = card_bottom
-
-	if title_count > 0 then
-		card_width = title_card_width()
-		card_scale = title_card_scale(card_width)
-		card_height = title_card_height(content_height, card_scale)
-		card_top = card_bottom - card_height
-		current_bottom = card_bottom - TITLE_FRAME_BOTTOM_HEIGHT * card_scale
-	end
-
-	for row = row_count, 1, -1 do
-		local row_height = row_heights[row]
-		local row_top = current_bottom - row_height
-
-		for index = 1, title_count do
-			local slot = slots[index]
-			if slot and slot.row == row then
-				local icon_style = widget.style[title_icon_id(index)]
-				local name_style = widget.style[title_name_id(index)]
-				local offset_x = panel_offset_x(slot.column)
-				local name_line_count = title_panels[index].name_line_count or 1
-				local name_height = name_line_count * TITLE_NAME_LINE_HEIGHT
-
-				if title_count <= 1 then
-					offset_x = 0
-				end
-
-				if icon_style then
-					icon_style.offset[1] = offset_x
-					icon_style.offset[2] = row_top
-					icon_style.size[1] = TITLE_PANEL_WIDTH
-					icon_style.size[2] = TITLE_ICON_HEIGHT
-				end
-
-				if name_style then
-					name_style.offset[1] = offset_x
-					name_style.size[1] = TITLE_PANEL_WIDTH
-					name_style.size[2] = name_height
-
-					if show_title_icons() then
-						name_style.offset[2] = row_top + TITLE_ICON_HEIGHT
-					else
-						name_style.offset[2] = row_top
-					end
-				end
+		if icon_style then
+			if show_icons and index <= icon_count then
+				icon_style.font_size = icon_font_size
+				icon_style.size[1] = icon_slot
+				icon_style.size[2] = TITLE_ICON_HEIGHT
+				icon_style.offset[1] = icon_row_left + (index - 1) * (icon_slot + TITLE_ICON_GAP) + icon_slot * 0.5
+				icon_style.offset[2] = current_bottom - TITLE_ICON_HEIGHT
+			else
+				icon_style.font_size = TITLE_ICON_FONT_SIZE
+				icon_style.offset[1] = 0
+				icon_style.offset[2] = LABEL_BLOCK_BOTTOM_Y - TITLE_ICON_HEIGHT
 			end
 		end
-
-		current_bottom = row_top - TITLE_ROW_GAP
 	end
 
-	if title_count > 0 and show_title_card_background() then
-		apply_title_card(widget, card_top, card_width, card_height, card_scale)
-	else
-		hide_title_card(widget)
+	if show_icons then
+		current_bottom = current_bottom - TITLE_ICON_HEIGHT - TITLE_BLOCK_GAP
 	end
 
 	local mvp_style = widget.style.mvp_label
+	local score_style = widget.style[MVP_SCORE_ID]
+	local mvp_text = widget.content and widget.content.mvp_label or ""
+	local score_text = widget.content and widget.content[MVP_SCORE_ID] or ""
+
 	if mvp_style then
-		mvp_style.offset[1] = 0
+		mvp_style.font_size = MVP_LABEL_FONT_SIZE
+		mvp_style.size[2] = MVP_LABEL_HEIGHT
+		mvp_style.text_horizontal_alignment = "center"
+	end
 
-		if has_mvp and title_count > 0 then
-			local header_center_y = card_top + (MVP_HEADER_OFFSET_Y + MVP_HEADER_HEIGHT * 0.5) * card_scale
+	if score_style then
+		score_style.font_size = MVP_SCORE_FONT_SIZE
+		score_style.size[2] = MVP_SCORE_HEIGHT
+		score_style.text_horizontal_alignment = "left"
+	end
 
-			mvp_style.font_size = MVP_LABEL_FONT_SIZE
-			mvp_style.size[1] = card_width
-			mvp_style.size[2] = MVP_LABEL_HEIGHT
-			mvp_style.offset[2] = header_center_y - MVP_LABEL_HEIGHT * 0.5
-		elseif has_mvp then
-			mvp_style.font_size = MVP_LABEL_FONT_SIZE
+	if has_mvp and mvp_style then
+		local mvp_width = measure_text(ui_renderer, mvp_style, mvp_text)
+		local score_width = 0
+		if score_text ~= "" then
+			score_width = measure_text(ui_renderer, score_style or mvp_style, score_text)
+		end
+
+		if mvp_width <= 0 then
+			mvp_width = LABEL_WIDTH * 0.4
+		end
+
+		local group_width = mvp_width
+		if score_width > 0 then
+			group_width = group_width + MVP_SCORE_GAP + score_width
+		end
+
+		local group_left = -group_width * 0.5
+		local mvp_top = current_bottom - MVP_LABEL_HEIGHT
+
+		mvp_style.size[1] = mvp_width
+		mvp_style.offset[1] = group_left + mvp_width * 0.5
+		mvp_style.offset[2] = mvp_top
+
+		if score_style then
+			if score_width > 0 then
+				score_style.size[1] = score_width
+				score_style.offset[1] = group_left + mvp_width + MVP_SCORE_GAP + score_width * 0.5
+				score_style.offset[2] = mvp_top + (MVP_LABEL_HEIGHT - MVP_SCORE_HEIGHT) * 0.5
+			else
+				score_style.offset[1] = 0
+				score_style.offset[2] = MVP_LABEL_OFFSET_Y
+			end
+		end
+	else
+		if mvp_style then
 			mvp_style.size[1] = LABEL_WIDTH
-			mvp_style.size[2] = MVP_LABEL_HEIGHT
-			mvp_style.offset[2] = LABEL_BLOCK_BOTTOM_Y - MVP_LABEL_HEIGHT
-		else
-			mvp_style.font_size = MVP_LABEL_FONT_SIZE
-			mvp_style.size[1] = LABEL_WIDTH
-			mvp_style.size[2] = MVP_LABEL_HEIGHT
+			mvp_style.offset[1] = 0
 			mvp_style.offset[2] = MVP_LABEL_OFFSET_Y
+		end
+
+		if score_style then
+			score_style.offset[1] = 0
+			score_style.offset[2] = MVP_LABEL_OFFSET_Y
 		end
 	end
 end
@@ -994,11 +707,54 @@ mod.clear_end_view_widget_labels = function(widget)
 	end
 
 	widget.content.mvp_label = ""
+	widget.content[MVP_SCORE_ID] = ""
+	widget.content[TITLE_NAMES_ID] = ""
 	clear_title_panels(widget)
-	apply_title_panel_layout(widget, {}, false)
+	apply_title_panel_layout(widget, {}, false, nil)
 end
 
-mod.apply_title_preview = function(widget, title_ids, has_mvp)
+local function fill_title_block(widget, title_ids, has_mvp, score_text, ui_renderer)
+	apply_title_color(widget)
+
+	title_ids = title_ids or {}
+	local title_panels = {}
+	local visible_title_ids = {}
+	local panel_limit = math.min(#title_ids, max_title_panels())
+
+	if has_mvp then
+		widget.content.mvp_label = localized_mvp_text()
+		widget.content[MVP_SCORE_ID] = score_text or ""
+	end
+
+	for index = 1, panel_limit do
+		local title_id = title_ids[index]
+		local icon_id = title_icon_id(index)
+		local glyph = ""
+
+		visible_title_ids[index] = title_id
+
+		if show_title_icons() then
+			glyph = mod.title_icon_glyph_for_title(title_id) or ""
+		end
+
+		widget.content[icon_id] = glyph
+		widget.content[title_name_id(index)] = ""
+		title_panels[index] = {
+			title_id = title_id,
+		}
+	end
+
+	if show_title_names() and panel_limit > 0 then
+		local wrapped_names, name_line_count = pack_title_name_lines(visible_title_ids)
+
+		widget.content[TITLE_NAMES_ID] = wrapped_names
+		title_panels.name_line_count = name_line_count
+	end
+
+	apply_title_panel_layout(widget, title_panels, has_mvp == true, ui_renderer)
+end
+
+mod.apply_title_preview = function(widget, title_ids, has_mvp, ui_renderer)
 	if not widget or not widget.content then
 		return
 	end
@@ -1009,105 +765,38 @@ mod.apply_title_preview = function(widget, title_ids, has_mvp)
 		return
 	end
 
-	apply_title_color(widget)
-
-	title_ids = title_ids or {}
-	local title_panels = {}
-	local panel_limit = math.min(#title_ids, max_title_panels())
-
+	local score_text = ""
 	if has_mvp then
-		widget.content.mvp_label = localized_mvp_text()
+		score_text = preview_mvp_score_text()
 	end
 
-	for index = 1, panel_limit do
-		local title_id = title_ids[index]
-		local icon_id = title_icon_id(index)
-		local name_id = title_name_id(index)
-		local background_id = title_background_id(index)
-		local glyph = ""
-		local title_name = ""
-		local wrapped_name = ""
-		local name_line_count = 0
-
-		if show_title_icons() then
-			glyph = mod.title_icon_glyph_for_title(title_id) or ""
-		end
-
-		if show_title_names() then
-			title_name = mod:localize(title_id)
-			wrapped_name, name_line_count = wrap_title_name(title_name)
-		end
-
-		widget.content[icon_id] = glyph
-		widget.content[name_id] = wrapped_name
-		widget.content[background_id] = TITLE_BACKGROUND_MATERIAL
-		title_panels[index] = {
-			title_id = title_id,
-			name_line_count = name_line_count,
-		}
-	end
-
-	apply_title_panel_layout(widget, title_panels, has_mvp == true)
+	fill_title_block(widget, title_ids, has_mvp == true, score_text, ui_renderer)
 end
 
 mod.create_title_preview_definition = function(scenegraph_id)
 	local passes = {}
 	local panel_count = max_title_panels()
 
-	for index = 1, panel_count do
-		passes[#passes + 1] = {
-			pass_type = "rect",
-			style_id = title_background_rect_id(index),
-			style = title_background_rect_style(),
-		}
-		passes[#passes + 1] = {
-			pass_type = "texture",
-			style_id = title_background_id(index),
-			value_id = title_background_id(index),
-			value = TITLE_BACKGROUND_MATERIAL,
-			style = title_background_style(),
-		}
-	end
-
-	passes[#passes + 1] = {
-		pass_type = "rect",
-		style_id = TITLE_CARD_RECT_ID,
-		style = title_card_rect_style(),
-	}
-	passes[#passes + 1] = {
-		pass_type = "texture",
-		style_id = TITLE_CARD_BG_ID,
-		value_id = TITLE_CARD_BG_ID,
-		value = TITLE_BACKGROUND_MATERIAL,
-		style = title_card_background_style(),
-	}
-	passes[#passes + 1] = {
-		pass_type = "texture",
-		style_id = TITLE_CARD_FRAME_MIDDLE_ID,
-		value_id = TITLE_CARD_FRAME_MIDDLE_ID,
-		value = TITLE_FRAME_MIDDLE_MATERIAL,
-		style = title_card_frame_style(TITLE_FRAME_MIDDLE_Z),
-	}
-	passes[#passes + 1] = {
-		pass_type = "texture",
-		style_id = TITLE_CARD_FRAME_TOP_ID,
-		value_id = TITLE_CARD_FRAME_TOP_ID,
-		value = TITLE_FRAME_TOP_MATERIAL,
-		style = title_card_frame_style(TITLE_FRAME_EDGE_Z),
-	}
-	passes[#passes + 1] = {
-		pass_type = "texture",
-		style_id = TITLE_CARD_FRAME_BOTTOM_ID,
-		value_id = TITLE_CARD_FRAME_BOTTOM_ID,
-		value = TITLE_FRAME_BOTTOM_MATERIAL,
-		style = title_card_frame_style(TITLE_FRAME_EDGE_Z),
-	}
 	passes[#passes + 1] = {
 		pass_type = "text",
 		style_id = "mvp_label",
 		value_id = "mvp_label",
 		value = "",
 		style = mvp_label_style(),
+	}
+	passes[#passes + 1] = {
+		pass_type = "text",
+		style_id = MVP_SCORE_ID,
+		value_id = MVP_SCORE_ID,
+		value = "",
+		style = mvp_score_style(),
+	}
+	passes[#passes + 1] = {
+		pass_type = "text",
+		style_id = TITLE_NAMES_ID,
+		value_id = TITLE_NAMES_ID,
+		value = "",
+		style = title_names_line_style(),
 	}
 
 	for index = 1, panel_count do
@@ -1128,8 +817,8 @@ mod.create_title_preview_definition = function(scenegraph_id)
 	end
 
 	return UIWidget.create_definition(passes, scenegraph_id, nil, {
-		TITLE_CARD_MAX_WIDTH,
-		200,
+		LABEL_WIDTH,
+		280,
 	})
 end
 
@@ -1149,48 +838,17 @@ mod.apply_end_view_player_labels = function(end_view, widget, player_info)
 		return
 	end
 
-	apply_title_color(widget)
-
 	local winners = mod._end_view_mvp_account_ids or {}
 	local titles_by_account = mod._end_view_titles_by_account or {}
 	local title_ids = titles_by_account[account_id] or {}
 	local has_mvp = winners[account_id] == true
-	local title_panels = {}
-	local panel_limit = math.min(#title_ids, max_title_panels())
+	local score_text = ""
 
 	if has_mvp then
-		widget.content.mvp_label = localized_mvp_text()
+		score_text = mvp_score_text(account_id)
 	end
 
-	for index = 1, panel_limit do
-		local title_id = title_ids[index]
-		local icon_id = title_icon_id(index)
-		local name_id = title_name_id(index)
-		local background_id = title_background_id(index)
-		local glyph = ""
-		local title_name = ""
-		local wrapped_name = ""
-		local name_line_count = 0
-
-		if show_title_icons() then
-			glyph = mod.title_icon_glyph_for_title(title_id) or ""
-		end
-
-		if show_title_names() then
-			title_name = mod:localize(title_id)
-			wrapped_name, name_line_count = wrap_title_name(title_name)
-		end
-
-		widget.content[icon_id] = glyph
-		widget.content[name_id] = wrapped_name
-		widget.content[background_id] = TITLE_BACKGROUND_MATERIAL
-		title_panels[index] = {
-			title_id = title_id,
-			name_line_count = name_line_count,
-		}
-	end
-
-	apply_title_panel_layout(widget, title_panels, has_mvp)
+	fill_title_block(widget, title_ids, has_mvp, score_text, end_view and end_view._ui_renderer)
 end
 
 mod.refresh_end_view_labels = function(end_view, force_refresh)

@@ -18,8 +18,6 @@ end)
 
 mod:hook_require("scripts/ui/views/end_view/end_view", function()
 	mod:hook_safe(CLASS.EndView, "on_enter", function(self)
-		mod.ensure_title_frame_package()
-
 		if self._definitions then
 			mod.install_end_view_definitions(self._definitions)
 		end
@@ -237,13 +235,6 @@ function mod.on_setting_changed(setting_id)
 	if setting_id == "hud_display_mode" or setting_id == "hud_display_key_mode" or setting_id == "hud_display_key" then
 		mod._hud_display_visible = false
 		mod._hud_display_key_held = false
-	end
-
-	if setting_id == "end_view_show_title_background" and Managers.ui then
-		local end_view = Managers.ui:view_instance("end_view")
-		if end_view then
-			mod.refresh_end_view_labels(end_view, true)
-		end
 	end
 
 	if mod.last_results then
