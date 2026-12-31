@@ -5,13 +5,13 @@ local UIFontSettings = mod:original_require("scripts/managers/ui/ui_font_setting
 local EndViewStyles = mod:original_require("scripts/ui/views/end_view/end_view_styles")
 
 local MAX_TITLE_PANELS = 8
-local MVP_LABEL_FONT_SIZE = 32
-local MVP_LABEL_HEIGHT = 40
+local MVP_LABEL_FONT_SIZE = 40
+local MVP_LABEL_HEIGHT = 48
 local MVP_LABEL_OFFSET_Y = -92
 local MVP_HEADER_HEIGHT = 85
 local MVP_HEADER_OFFSET_Y = -101
-local TITLE_ICON_FONT_SIZE = 48
-local TITLE_ICON_HEIGHT = 56
+local TITLE_ICON_FONT_SIZE = 56
+local TITLE_ICON_HEIGHT = 64
 local TITLE_NAME_FONT_SIZE = 18
 local TITLE_NAME_LINE_SPACING = 1.15
 local TITLE_NAME_LINE_HEIGHT = TITLE_NAME_FONT_SIZE * TITLE_NAME_LINE_SPACING
@@ -134,9 +134,10 @@ local function mvp_label_style()
 		LABEL_WIDTH,
 		MVP_LABEL_HEIGHT,
 	}
-	style.text_color = Color.gold(255, true)
-	style.default_color = Color.gold(255, true)
-	style.color = Color.gold(255, true)
+	style.material = UIFontSettings.header_1.material
+	style.text_color = Color.white(255, true)
+	style.default_color = Color.white(255, true)
+	style.color = Color.white(255, true)
 
 	return style
 end
@@ -259,9 +260,10 @@ local function title_icon_style()
 		TITLE_PANEL_WIDTH,
 		TITLE_ICON_HEIGHT,
 	}
-	style.text_color = Color.gold(255, true)
-	style.default_color = Color.gold(255, true)
-	style.color = Color.gold(255, true)
+	style.material = UIFontSettings.header_1.material
+	style.text_color = Color.white(255, true)
+	style.default_color = Color.white(255, true)
+	style.color = Color.white(255, true)
 
 	return style
 end
@@ -566,6 +568,10 @@ local function show_title_names()
 	local display_mode = mod.title_display_mode()
 
 	return display_mode == mod.TITLE_DISPLAY_MODE_ICON_AND_TEXT or display_mode == mod.TITLE_DISPLAY_MODE_TEXT_ONLY
+end
+
+local function show_title_card_background()
+	return mod:get("end_view_show_title_background") ~= false
 end
 
 local function localized_mvp_text()
@@ -951,7 +957,7 @@ local function apply_title_panel_layout(widget, title_panels, has_mvp)
 		current_bottom = row_top - TITLE_ROW_GAP
 	end
 
-	if title_count > 0 then
+	if title_count > 0 and show_title_card_background() then
 		apply_title_card(widget, card_top, card_width, card_height, card_scale)
 	else
 		hide_title_card(widget)

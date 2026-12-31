@@ -220,16 +220,30 @@ mod.hud_should_show = function()
 	end
 
 	if mod:get("hud_display_mode") ~= "on_key" then
-		return true
+		return mod.hud_has_visible_columns()
 	end
 
-	return mod._hud_display_visible == true
+	return mod._hud_display_visible == true and mod.hud_has_visible_columns()
+end
+
+mod.hud_has_visible_columns = function()
+	return mod:get("hud_show_column_player") ~= false
+		or mod:get("hud_show_column_mvp") ~= false
+		or mod:get("hud_show_column_kills") ~= false
+		or mod:get("hud_show_column_damage") ~= false
 end
 
 function mod.on_setting_changed(setting_id)
 	if setting_id == "hud_display_mode" or setting_id == "hud_display_key_mode" or setting_id == "hud_display_key" then
 		mod._hud_display_visible = false
 		mod._hud_display_key_held = false
+	end
+
+	if setting_id == "end_view_show_title_background" and Managers.ui then
+		local end_view = Managers.ui:view_instance("end_view")
+		if end_view then
+			mod.refresh_end_view_labels(end_view, true)
+		end
 	end
 
 	if mod.last_results then

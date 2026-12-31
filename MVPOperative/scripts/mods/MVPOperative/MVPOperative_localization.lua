@@ -155,6 +155,42 @@ return {
 		en = "Key",
 		ru = "Клавиша",
 	},
+	hud_show_background = {
+		en = "Show background",
+		ru = "Показывать фон",
+	},
+	hud_show_column_player = {
+		en = "Show player column",
+		ru = "Показывать столбец игрока",
+	},
+	hud_show_column_mvp = {
+		en = "Show MVP column",
+		ru = "Показывать столбец MVP",
+	},
+	hud_show_column_kills = {
+		en = "Show kills column",
+		ru = "Показывать столбец убийств",
+	},
+	hud_show_column_damage = {
+		en = "Show damage column",
+		ru = "Показывать столбец урона",
+	},
+	hud_row_filter = {
+		en = "Rows",
+		ru = "Строки",
+	},
+	hud_row_filter_all = {
+		en = "All players",
+		ru = "Все игроки",
+	},
+	hud_row_filter_me = {
+		en = "Only me",
+		ru = "Только я",
+	},
+	hud_row_filter_teammates = {
+		en = "Only teammates",
+		ru = "Только тиммейты",
+	},
 	title_display_text_only = {
 		en = "Text Only",
 		ru = "Только текст",
@@ -170,6 +206,10 @@ return {
 	title_icon_settings = {
 		en = "Title Icons",
 		ru = "Иконки титулов",
+	},
+	end_view_show_title_background = {
+		en = "Show title background in end view",
+		ru = "Показывать общий фон титулов в конце миссии",
 	},
 	title_icon_mvp = {
 		en = "MVP Icon",

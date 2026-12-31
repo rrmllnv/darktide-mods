@@ -313,27 +313,11 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 	local content = live.content
 	local style = live.style
 	local rows = mod.hud_rows()
-	local row_count = math.min(#rows, MAX_PLAYERS)
-
-	content.label_player = mod:localize("hud_label_player")
-	content.label_mvp = mod:localize("hud_label_mvp")
-	content.label_kills = mod:localize("hud_label_kills")
-	content.label_damage = mod:localize("hud_label_damage")
-
-	local name_w = math.min(d.name_max_width, measure(ui_renderer, style.label_player, content.label_player))
-	local mvp_w = math.max(
-		measure(ui_renderer, style.label_mvp, content.label_mvp),
-		measure(ui_renderer, style.mvp_1, MVP_PERCENT_RESERVED_TEXT),
-		measure(ui_renderer, style.mvp_1, MVP_POINTS_RESERVED_TEXT)
-	)
-	local kills_w = math.max(
-		measure(ui_renderer, style.label_kills, content.label_kills),
-		measure(ui_renderer, style.kills_1, KILLS_RESERVED_TEXT)
-	)
-	local damage_w = math.max(
-		measure(ui_renderer, style.label_damage, content.label_damage),
-		measure(ui_renderer, style.damage_1, DAMAGE_RESERVED_TEXT)
-	)
+	local show_player = mod:get("hud_show_column_player") ~= false
+	local show_mvp = mod:get("hud_show_column_mvp") ~= false
+	local show_kills = mod:get("hud_show_column_kills") ~= false
+	local show_damage = mod:get("hud_show_column_damage") ~= false
+	local row_filter = mod:get("hud_row_filter") or "all"
 
 	local local_account_id = nil
 	if Managers.player then
@@ -341,6 +325,60 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 		if mod.is_player_available(local_player) then
 			local_account_id = mod.player_account_id(local_player)
 		end
+	end
+
+	if row_filter == "me" or row_filter == "teammates" then
+		local filtered_rows = {}
+
+		for i = 1, #rows do
+			local row = rows[i]
+			local is_local = local_account_id ~= nil and row.account_id == local_account_id
+
+			if row_filter == "me" and is_local then
+				filtered_rows[#filtered_rows + 1] = row
+			elseif row_filter == "teammates" and not is_local then
+				filtered_rows[#filtered_rows + 1] = row
+			end
+		end
+
+		rows = filtered_rows
+	end
+
+	local row_count = math.min(#rows, MAX_PLAYERS)
+
+	content.label_player = show_player and mod:localize("hud_label_player") or ""
+	content.label_mvp = show_mvp and mod:localize("hud_label_mvp") or ""
+	content.label_kills = show_kills and mod:localize("hud_label_kills") or ""
+	content.label_damage = show_damage and mod:localize("hud_label_damage") or ""
+
+	local name_w = 0
+	if show_player then
+		name_w = math.min(d.name_max_width, measure(ui_renderer, style.label_player, content.label_player))
+	end
+
+	local mvp_w = 0
+	if show_mvp then
+		mvp_w = math.max(
+			measure(ui_renderer, style.label_mvp, content.label_mvp),
+			measure(ui_renderer, style.mvp_1, MVP_PERCENT_RESERVED_TEXT),
+			measure(ui_renderer, style.mvp_1, MVP_POINTS_RESERVED_TEXT)
+		)
+	end
+
+	local kills_w = 0
+	if show_kills then
+		kills_w = math.max(
+			measure(ui_renderer, style.label_kills, content.label_kills),
+			measure(ui_renderer, style.kills_1, KILLS_RESERVED_TEXT)
+		)
+	end
+
+	local damage_w = 0
+	if show_damage then
+		damage_w = math.max(
+			measure(ui_renderer, style.label_damage, content.label_damage),
+			measure(ui_renderer, style.damage_1, DAMAGE_RESERVED_TEXT)
+		)
 	end
 
 	for r = 1, MAX_PLAYERS do
@@ -353,11 +391,19 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 
 		if row then
 			local player = mod.player_by_account_id(row.account_id)
-			content["icon_" .. r] = cached_font_icon(row.account_id, player) or ""
-			content["name_" .. r] = cropped_name(ui_renderer, style["name_" .. r], row.name, d.name_max_width)
-			content["mvp_" .. r] = row.mvp_text or ""
-			content["kills_" .. r] = row.kills_text or ""
-			content["damage_" .. r] = row.damage_text or ""
+			if show_player then
+				content["icon_" .. r] = cached_font_icon(row.account_id, player) or ""
+				content["name_" .. r] = cropped_name(ui_renderer, style["name_" .. r], row.name, d.name_max_width)
+			end
+			if show_mvp then
+				content["mvp_" .. r] = row.mvp_text or ""
+			end
+			if show_kills then
+				content["kills_" .. r] = row.kills_text or ""
+			end
+			if show_damage then
+				content["damage_" .. r] = row.damage_text or ""
+			end
 		end
 
 		local color = { 255, 240, 240, 240 }
@@ -371,10 +417,18 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 		style["kills_" .. r].text_color = color
 		style["damage_" .. r].text_color = color
 
-		name_w = math.max(name_w, math.min(d.name_max_width, measure(ui_renderer, style["name_" .. r], content["name_" .. r])))
-		mvp_w = math.max(mvp_w, measure(ui_renderer, style["mvp_" .. r], content["mvp_" .. r]))
-		kills_w = math.max(kills_w, measure(ui_renderer, style["kills_" .. r], content["kills_" .. r]))
-		damage_w = math.max(damage_w, measure(ui_renderer, style["damage_" .. r], content["damage_" .. r]))
+		if show_player then
+			name_w = math.max(name_w, math.min(d.name_max_width, measure(ui_renderer, style["name_" .. r], content["name_" .. r])))
+		end
+		if show_mvp then
+			mvp_w = math.max(mvp_w, measure(ui_renderer, style["mvp_" .. r], content["mvp_" .. r]))
+		end
+		if show_kills then
+			kills_w = math.max(kills_w, measure(ui_renderer, style["kills_" .. r], content["kills_" .. r]))
+		end
+		if show_damage then
+			damage_w = math.max(damage_w, measure(ui_renderer, style["damage_" .. r], content["damage_" .. r]))
+		end
 	end
 
 	local pad = d.pad
@@ -386,37 +440,80 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 	local y0 = pad / 2
 	local name_x = x0 + icon_size + icon_gap
 	local player_col_w = icon_size + icon_gap + name_w
-	local mvp_x = x0 + player_col_w + gap
-	local kills_x = mvp_x + mvp_w + gap
-	local damage_x = kills_x + kills_w + gap
+	local next_x = x0
+	local mvp_x = next_x
+	local kills_x = next_x
+	local damage_x = next_x
+
+	if show_player then
+		next_x = next_x + player_col_w
+	end
+	if show_mvp then
+		if next_x > x0 then
+			next_x = next_x + gap
+		end
+		mvp_x = next_x
+		next_x = next_x + mvp_w
+	end
+	if show_kills then
+		if next_x > x0 then
+			next_x = next_x + gap
+		end
+		kills_x = next_x
+		next_x = next_x + kills_w
+	end
+	if show_damage then
+		if next_x > x0 then
+			next_x = next_x + gap
+		end
+		damage_x = next_x
+		next_x = next_x + damage_w
+	end
 
 	style.label_player.text_color = { 255, 200, 200, 200 }
 	style.label_mvp.text_color = { 255, 200, 200, 200 }
 	style.label_kills.text_color = { 255, 200, 200, 200 }
 	style.label_damage.text_color = { 255, 200, 200, 200 }
 
-	cell(style.label_player, x0, y0, player_col_w, row_h)
-	cell(style.label_mvp, mvp_x, y0, mvp_w, row_h, "right")
-	cell(style.label_kills, kills_x, y0, kills_w, row_h, "right")
-	cell(style.label_damage, damage_x, y0, damage_w, row_h, "right")
+	if show_player then
+		cell(style.label_player, x0, y0, player_col_w, row_h)
+	end
+	if show_mvp then
+		cell(style.label_mvp, mvp_x, y0, mvp_w, row_h, "right")
+	end
+	if show_kills then
+		cell(style.label_kills, kills_x, y0, kills_w, row_h, "right")
+	end
+	if show_damage then
+		cell(style.label_damage, damage_x, y0, damage_w, row_h, "right")
+	end
 
 	for r = 1, MAX_PLAYERS do
 		local y = y0 + r * row_h
-		place_icon(style["icon_" .. r], x0, y, row_h, icon_size)
-		cell(style["name_" .. r], name_x, y, name_w, row_h)
-		cell(style["mvp_" .. r], mvp_x, y, mvp_w, row_h, "right")
-		cell(style["kills_" .. r], kills_x, y, kills_w, row_h, "right")
-		cell(style["damage_" .. r], damage_x, y, damage_w, row_h, "right")
+		if show_player then
+			place_icon(style["icon_" .. r], x0, y, row_h, icon_size)
+			cell(style["name_" .. r], name_x, y, name_w, row_h)
+		end
+		if show_mvp then
+			cell(style["mvp_" .. r], mvp_x, y, mvp_w, row_h, "right")
+		end
+		if show_kills then
+			cell(style["kills_" .. r], kills_x, y, kills_w, row_h, "right")
+		end
+		if show_damage then
+			cell(style["damage_" .. r], damage_x, y, damage_w, row_h, "right")
+		end
 	end
 
-	local w = damage_x + damage_w + pad
-	local h = row_h * (math.max(row_count, 1) + 1) + pad
+	local w = next_x + pad
+	local h = row_h * (row_count + 1) + pad
 	local package_loaded = Managers.package and Managers.package:has_loaded(TEAM_PANEL_PACKAGE)
+	local show_background = mod:get("hud_show_background") ~= false
 
 	rect(style.bg, 0, 0, w, h)
-	style.bg.visible = package_loaded and true or false
+	style.bg.visible = show_background and package_loaded and true or false
 	rect(style.line, 0, 0, BORDER_WIDTH, h)
-	style.line.visible = true
+	style.line.visible = show_background
 	place(live, d.node_w, d.live_h, w, h)
 	live.dirty = true
 end

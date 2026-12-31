@@ -87,6 +87,41 @@ return {
 							{ text = "title_display_icons_only", value = "icons_only" },
 						},
 					},
+					{
+						setting_id = "hud_show_background",
+						type = "checkbox",
+						default_value = true,
+					},
+					{
+						setting_id = "hud_show_column_player",
+						type = "checkbox",
+						default_value = true,
+					},
+					{
+						setting_id = "hud_show_column_mvp",
+						type = "checkbox",
+						default_value = true,
+					},
+					{
+						setting_id = "hud_show_column_kills",
+						type = "checkbox",
+						default_value = true,
+					},
+					{
+						setting_id = "hud_show_column_damage",
+						type = "checkbox",
+						default_value = true,
+					},
+					{
+						setting_id = "hud_row_filter",
+						type = "dropdown",
+						default_value = "all",
+						options = {
+							{ text = "hud_row_filter_all", value = "all" },
+							{ text = "hud_row_filter_me", value = "me" },
+							{ text = "hud_row_filter_teammates", value = "teammates" },
+						},
+					},
 				},
 			},
 			{
@@ -162,6 +197,11 @@ return {
 				setting_id = "title_icon_settings",
 				type = "group",
 				sub_widgets = {
+					{
+						setting_id = "end_view_show_title_background",
+						type = "checkbox",
+						default_value = true,
+					},
 					title_icon_dropdown("title_icon_mvp"),
 					title_icon_dropdown("title_icon_executioner"),
 					title_icon_dropdown("title_icon_monster_slayer"),
