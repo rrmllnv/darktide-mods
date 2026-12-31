@@ -191,7 +191,47 @@ function mod.on_game_state_changed(status, state_name)
 	end
 end
 
+mod._hud_display_visible = false
+mod._hud_display_key_held = false
+
+mod.hud_display_key = function(pressed)
+	local ui_manager = Managers.ui
+
+	if ui_manager and ui_manager:chat_using_input() then
+		return
+	end
+
+	local mode = mod:get("hud_display_key_mode")
+	local was_held = mod._hud_display_key_held == true
+	local key_down_edge = pressed == true and not was_held
+
+	if mode == "hold" then
+		mod._hud_display_visible = pressed == true
+	elseif key_down_edge then
+		mod._hud_display_visible = not mod._hud_display_visible
+	end
+
+	mod._hud_display_key_held = pressed == true
+end
+
+mod.hud_should_show = function()
+	if not mod:is_enabled() or not mod.is_in_mission() then
+		return false
+	end
+
+	if mod:get("hud_display_mode") ~= "on_key" then
+		return true
+	end
+
+	return mod._hud_display_visible == true
+end
+
 function mod.on_setting_changed(setting_id)
+	if setting_id == "hud_display_mode" or setting_id == "hud_display_key_mode" or setting_id == "hud_display_key" then
+		mod._hud_display_visible = false
+		mod._hud_display_key_held = false
+	end
+
 	if mod.last_results then
 		mod.recalculate()
 	end

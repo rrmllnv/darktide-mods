@@ -16,6 +16,10 @@ local KILLS_RESERVED_TEXT = "999.9K"
 local DAMAGE_RESERVED_TEXT = "999.99M"
 local MVP_PERCENT_RESERVED_TEXT = "100.00%"
 local MVP_POINTS_RESERVED_TEXT = "9999.99"
+local TEAM_PANEL_PACKAGE = "packages/ui/hud/team_player_panel/team_player_panel"
+local TEAM_PANEL_PACKAGE_REFERENCE = "MVPOperative_team_panel_background"
+local TEAM_PANEL_BACKGROUND = "content/ui/materials/hud/backgrounds/terminal_background_team_panels"
+local BORDER_WIDTH = 4
 
 local function text_pass(id)
 	return {
@@ -53,16 +57,51 @@ local function icon_pass(id)
 	}
 end
 
-local function rect_pass(id, z)
+local function background_pass(id, z)
+	return {
+		pass_type = "texture",
+		style_id = id,
+		value = TEAM_PANEL_BACKGROUND,
+		style = {
+			horizontal_alignment = "left",
+			vertical_alignment = "top",
+			offset = { 0, 0, z },
+			size = { 10, 10 },
+			color = Color.terminal_background_gradient(178.5, true),
+		},
+	}
+end
+
+local function line_pass(id, z)
 	return {
 		pass_type = "rect",
 		style_id = id,
 		style = {
+			horizontal_alignment = "left",
+			vertical_alignment = "top",
 			offset = { 0, 0, z },
-			size = { 10, 10 },
-			color = { 210, 10, 10, 10 },
+			size = { BORDER_WIDTH, 10 },
+			color = Color.terminal_corner(nil, true),
+			default_color = Color.terminal_corner(nil, true),
+			highlight_color = Color.terminal_corner_hover(nil, true),
 		},
 	}
+end
+
+local function ensure_team_panel_package()
+	if not Managers.package then
+		return false
+	end
+
+	if Managers.package:has_loaded(TEAM_PANEL_PACKAGE) then
+		return true
+	end
+
+	if not Managers.package:is_loading(TEAM_PANEL_PACKAGE) then
+		Managers.package:load(TEAM_PANEL_PACKAGE, TEAM_PANEL_PACKAGE_REFERENCE, nil, true)
+	end
+
+	return false
 end
 
 local function node(w, h)
@@ -88,8 +127,8 @@ local function build()
 	d.live_h = d.row_h * (MAX_PLAYERS + 1) + d.pad
 
 	local live_passes = {
-		rect_pass("bg", Z),
-		rect_pass("accent", Z + 1),
+		background_pass("bg", Z),
+		line_pass("line", Z + 1),
 		text_pass("label_player"),
 		text_pass("label_mvp"),
 		text_pass("label_kills"),
@@ -115,13 +154,24 @@ local function build()
 	}, d
 end
 
-local function place(widget, node_w, node_h, w, h, px, py)
+local function hud_pos(setting_id, fallback)
+	local value = tonumber(mod:get(setting_id))
+	if value == nil then
+		value = fallback
+	end
+
+	return math.clamp(value, 0, 100)
+end
+
+local function place(widget, node_w, node_h, w, h)
 	local sw, sh = 1920, 1080
 	if RESOLUTION_LOOKUP and RESOLUTION_LOOKUP.width then
 		local inv = RESOLUTION_LOOKUP.inverse_scale or 1
 		sw, sh = RESOLUTION_LOOKUP.width * inv, RESOLUTION_LOOKUP.height * inv
 	end
 
+	local px = hud_pos("hud_pos_x", mod.HUD_POS_X)
+	local py = hud_pos("hud_pos_y", mod.HUD_POS_Y)
 	widget.offset[1] = (sw - w) * px / 100 - (sw - node_w) / 2
 	widget.offset[2] = (sh - h) * py / 100 - (sh - node_h) / 2
 end
@@ -215,11 +265,12 @@ HudElementMvpOperative.init = function(self, parent, draw_layer, start_scale)
 	definitions, self._dims = build()
 	HudElementMvpOperative.super.init(self, parent, draw_layer, start_scale, definitions)
 	self._refresh_in = 0
+	self._team_panel_package_loaded = false
 	mod._hud_icon_cache = {}
+	ensure_team_panel_package()
 end
 
 HudElementMvpOperative.update = function(self, dt, t, ui_renderer, render_settings, input_service)
-	local in_mission = mod:is_enabled() and mod.is_in_mission()
 	self._refresh_in = self._refresh_in - dt
 	local due = self._refresh_in <= 0
 	if due then
@@ -229,7 +280,24 @@ HudElementMvpOperative.update = function(self, dt, t, ui_renderer, render_settin
 	HudElementMvpOperative.super.update(self, dt, t, ui_renderer, render_settings, input_service)
 
 	local live = self._widgets_by_name.live
-	live.visible = in_mission and true or false
+	local visible = mod.hud_should_show()
+
+	if live.visible ~= visible then
+		live.visible = visible
+		live.dirty = true
+
+		if visible then
+			self._refresh_in = 0
+			due = true
+		end
+	end
+
+	local package_loaded = ensure_team_panel_package()
+	if package_loaded and not self._team_panel_package_loaded then
+		self._team_panel_package_loaded = true
+		self._refresh_in = 0
+		due = true
+	end
 
 	if not due or not ui_renderer or not live.visible then
 		return
@@ -314,7 +382,7 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 	local row_h = d.row_h
 	local icon_size = d.icon_size
 	local icon_gap = d.icon_gap
-	local x0 = pad + 3
+	local x0 = pad + BORDER_WIDTH
 	local y0 = pad / 2
 	local name_x = x0 + icon_size + icon_gap
 	local player_col_w = icon_size + icon_gap + name_w
@@ -343,10 +411,14 @@ HudElementMvpOperative._update_live = function(self, live, ui_renderer)
 
 	local w = damage_x + damage_w + pad
 	local h = row_h * (math.max(row_count, 1) + 1) + pad
+	local package_loaded = Managers.package and Managers.package:has_loaded(TEAM_PANEL_PACKAGE)
+
 	rect(style.bg, 0, 0, w, h)
-	rect(style.accent, 0, 0, 3, h)
-	style.accent.color = { 255, 255, 183, 44 }
-	place(live, d.node_w, d.live_h, w, h, mod.HUD_POS_X, mod.HUD_POS_Y)
+	style.bg.visible = package_loaded and true or false
+	rect(style.line, 0, 0, BORDER_WIDTH, h)
+	style.line.visible = true
+	place(live, d.node_w, d.live_h, w, h)
+	live.dirty = true
 end
 
 return HudElementMvpOperative

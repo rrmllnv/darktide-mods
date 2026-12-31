@@ -111,6 +111,50 @@ return {
 		en = "Title Display Mode",
 		ru = "Режим отображения титулов",
 	},
+	hud_settings = {
+		en = "HUD Settings",
+		ru = "Настройки HUD",
+	},
+	coefficient_settings = {
+		en = "Coefficient Settings",
+		ru = "Настройки коэффициентов",
+	},
+	hud_pos_x = {
+		en = "HUD X percent (0 = left)",
+		ru = "Позиция HUD по X, проценты (0 = слева)",
+	},
+	hud_pos_y = {
+		en = "HUD Y percent (0 = top)",
+		ru = "Позиция HUD по Y, проценты (0 = сверху)",
+	},
+	hud_display_mode = {
+		en = "Display",
+		ru = "Отображение",
+	},
+	hud_display_always = {
+		en = "Always display",
+		ru = "Всегда отображать",
+	},
+	hud_display_on_key = {
+		en = "Display on key press",
+		ru = "Отображать по нажатию",
+	},
+	hud_display_key_mode = {
+		en = "Key mode",
+		ru = "Режим клавиши",
+	},
+	hud_display_key_toggle = {
+		en = "Toggle",
+		ru = "Переключение",
+	},
+	hud_display_key_hold = {
+		en = "Hold",
+		ru = "Удержание",
+	},
+	hud_display_key = {
+		en = "Key",
+		ru = "Клавиша",
+	},
 	title_display_text_only = {
 		en = "Text Only",
 		ru = "Только текст",
