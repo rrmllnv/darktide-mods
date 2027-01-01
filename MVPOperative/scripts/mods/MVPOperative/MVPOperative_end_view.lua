@@ -28,6 +28,7 @@ local LABEL_WIDTH = 440
 local TITLE_CONTENT_Z = 5
 local TITLE_NAMES_ID = "title_names_line"
 local MVP_SCORE_ID = "mvp_score"
+local apply_title_label_visibility
 
 local function max_title_panels()
 	if mod.TITLE_DEFINITIONS then
@@ -829,6 +830,75 @@ mod.apply_end_view_player_labels = function(end_view, widget, player_info)
 	end
 
 	fill_title_block(widget, title_ids, has_mvp, score_text, end_view and end_view._ui_renderer)
+	apply_title_label_visibility(widget, end_view)
+end
+
+local function session_stats_panel_visible(end_view)
+	local session_stats_element = end_view and end_view._session_stats_element
+
+	if not session_stats_element then
+		return false
+	end
+
+	if session_stats_element.expanded and session_stats_element:expanded() then
+		return true
+	end
+
+	return (session_stats_element._expand_progress or 0) > 0
+end
+
+local function set_pass_visible(widget, pass_id, visible)
+	local style = widget.style and widget.style[pass_id]
+
+	if not style then
+		return
+	end
+
+	if style.visible ~= visible then
+		style.visible = visible
+		widget.dirty = true
+	end
+end
+
+apply_title_label_visibility = function(widget, end_view)
+	if not widget or not widget.content or not widget.style then
+		return
+	end
+
+	local hide_for_session_stats = session_stats_panel_visible(end_view)
+	local mvp_visible = not hide_for_session_stats and widget.content.mvp_label ~= nil and widget.content.mvp_label ~= ""
+	local score_visible = not hide_for_session_stats and widget.content[MVP_SCORE_ID] ~= nil and widget.content[MVP_SCORE_ID] ~= ""
+	local names_visible = not hide_for_session_stats and widget.content[TITLE_NAMES_ID] ~= nil and widget.content[TITLE_NAMES_ID] ~= ""
+
+	set_pass_visible(widget, "mvp_label", mvp_visible)
+	set_pass_visible(widget, MVP_SCORE_ID, score_visible)
+	set_pass_visible(widget, TITLE_NAMES_ID, names_visible)
+
+	for index = 1, max_title_panels() do
+		local icon_id = title_icon_id(index)
+		local name_id = title_name_id(index)
+		local icon_visible = not hide_for_session_stats and widget.content[icon_id] ~= nil and widget.content[icon_id] ~= ""
+		local name_visible = not hide_for_session_stats and widget.content[name_id] ~= nil and widget.content[name_id] ~= ""
+
+		set_pass_visible(widget, icon_id, icon_visible)
+		set_pass_visible(widget, name_id, name_visible)
+	end
+end
+
+mod.update_end_view_title_visibility = function(end_view)
+	if not end_view or not end_view._spawn_slots then
+		return
+	end
+
+	local spawn_slots = end_view._spawn_slots
+
+	for i = 1, #spawn_slots do
+		local slot = spawn_slots[i]
+
+		if slot and slot.widget then
+			apply_title_label_visibility(slot.widget, end_view)
+		end
+	end
 end
 
 mod.refresh_end_view_labels = function(end_view, force_refresh)

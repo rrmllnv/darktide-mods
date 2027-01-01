@@ -43,6 +43,10 @@ mod:hook_require("scripts/ui/views/end_view/end_view", function()
 	mod:hook_safe(CLASS.EndView, "_update_player_slots", function(self, dt, t, input_service)
 		mod.refresh_end_view_labels(self, false)
 	end)
+
+	mod:hook_safe(CLASS.EndView, "update", function(self, dt, t, input_service)
+		mod.update_end_view_title_visibility(self)
+	end)
 end)
 
 mod:add_require_path("MVPOperative/scripts/mods/MVPOperative/hud_element_mvp_operative")
