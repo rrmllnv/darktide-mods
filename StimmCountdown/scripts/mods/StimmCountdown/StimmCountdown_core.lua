@@ -12,6 +12,111 @@ local function is_finite_cooldown_seconds_for_ui(t)
 	return t >= 0.05
 end
 
+function StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type)
+	if not ability_extension or type(ability_type) ~= "string" then
+		return nil
+	end
+
+	if type(ability_extension.equipped_abilities) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.missing_ability_resource_until_next_charge) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.max_ability_resource) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.is_ability_resource_regen_paused) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.should_update_ability_regen) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.get_ability_resource_cost_per_second) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.remaining_ability_charges) ~= "function" then
+		return nil
+	end
+
+	if type(ability_extension.uses_ability_charges) ~= "function" then
+		return nil
+	end
+
+	local equipped_abilities = ability_extension:equipped_abilities()
+	local ability = equipped_abilities and equipped_abilities[ability_type]
+
+	if not ability then
+		return nil
+	end
+
+	if ability.only_uses_charges then
+		return nil
+	end
+
+	if ability_extension:uses_ability_charges(ability_type) then
+		local remaining_ability_charges = ability_extension:remaining_ability_charges(ability_type) or 0
+
+		if remaining_ability_charges >= 1 then
+			return nil
+		end
+	end
+
+	if not ability_extension:should_update_ability_regen(ability_type) then
+		return nil
+	end
+
+	local missing_ability_resource = ability_extension:missing_ability_resource_until_next_charge(ability_type) or 0
+
+	if missing_ability_resource <= 0 then
+		return nil
+	end
+
+	local max_ability_resource = ability_extension:max_ability_resource(ability_type) or 0
+	local base_resource_regen_per_second = 0
+	local is_ability_resource_regen_paused = ability_extension:is_ability_resource_regen_paused(ability_type)
+
+	if not is_ability_resource_regen_paused then
+		local base_flat_regen_per_second = ability.resource_regen_per_second or 0
+		local base_percent_regen_per_second = max_ability_resource * (ability.resource_regen_percent_per_second or 0)
+
+		base_resource_regen_per_second = base_flat_regen_per_second + base_percent_regen_per_second
+	end
+
+	local buff_extension = ability_extension._buff_extension
+	local stat_buffs = nil
+
+	if buff_extension and type(buff_extension.stat_buffs) == "function" then
+		stat_buffs = buff_extension:stat_buffs()
+	end
+
+	local ability_resource_flat_regen_stat_buff = 0
+	local ability_resource_regen_modifier_stat_buff = 1
+	local ability_resource_regen_multiplier_stat_buff = 1
+
+	if stat_buffs then
+		ability_resource_flat_regen_stat_buff = stat_buffs[ability_type .. "_resource_flat_regen"] or 0
+		ability_resource_regen_modifier_stat_buff = stat_buffs[ability_type .. "_resource_regen_modifier"] or 1
+		ability_resource_regen_multiplier_stat_buff = stat_buffs[ability_type .. "_resource_regen_multiplier"] or 1
+	end
+
+	local resource_regen_per_second = (base_resource_regen_per_second + ability_resource_flat_regen_stat_buff) * ability_resource_regen_modifier_stat_buff * ability_resource_regen_multiplier_stat_buff
+	local resource_cost_per_second = ability_extension:get_ability_resource_cost_per_second(ability_type) or 0
+	local resource_amount_to_regen_per_second = resource_regen_per_second - resource_cost_per_second
+
+	if resource_amount_to_regen_per_second <= 0 then
+		return nil
+	end
+
+	return missing_ability_resource / resource_amount_to_regen_per_second
+end
+
 function StimmCountdownCore.get_buff_remaining_time(buff_extension, buff_template_name)
 	if not buff_extension then
 		return 0
@@ -115,7 +220,7 @@ function StimmCountdownCore.compute_pocketable_stimm_timer_state(player_unit, se
 	result.profile_id = matched_profile.id or matched_profile.ability_group
 
 	local ability_type = type(matched_profile.ability_type) == "string" and matched_profile.ability_type or "pocketable_ability"
-	local raw_remaining_cooldown = ability_extension:remaining_ability_cooldown(ability_type)
+	local raw_remaining_cooldown = StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type)
 	local remaining_cooldown = is_finite_cooldown_seconds_for_ui(raw_remaining_cooldown) and raw_remaining_cooldown or nil
 	local has_cooldown = remaining_cooldown ~= nil
 
@@ -193,7 +298,7 @@ function StimmCountdownCore.compute_timer_display_for_consuming_mods(player_unit
 	end
 
 	if player_archetype == "broker" and show_cooldown then
-		local raw_cd = ability_extension:remaining_ability_cooldown("pocketable_ability")
+		local raw_cd = StimmCountdownCore.remaining_ability_cooldown(ability_extension, "pocketable_ability")
 		local remaining_cooldown = is_finite_cooldown_seconds_for_ui(raw_cd) and raw_cd or nil
 
 		if remaining_cooldown then
