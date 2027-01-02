@@ -1,751 +1,553 @@
 local mod = get_mod("StimmCountdown")
 
-local StimmCountdownCore = mod:io_dofile("StimmCountdown/scripts/mods/StimmCountdown/StimmCountdown_core")
+local MODULES_PATH = "StimmCountdown/scripts/mods/StimmCountdown/"
+
+local function load_module(module_name)
+	return mod:io_dofile(MODULES_PATH .. module_name)
+end
+
+local StimmCountdownSettings = mod._stimm_countdown_settings or load_module("StimmCountdown_settings")
+local StimmCountdownCore = load_module("StimmCountdown_core")
+local StimmCountdownApi = load_module("StimmCountdown_api")
+local StimmCountdownColors = load_module("StimmCountdown_colors")
+local StimmCountdownNotify = load_module("StimmCountdown_notify")
+local StimmCountdownCompat = load_module("StimmCountdown_compat")
 
 local UIWidget = require("scripts/managers/ui/ui_widget")
 local UIHudSettings = require("scripts/settings/ui/ui_hud_settings")
 local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
 
 local STIMM_SLOT_NAME = "slot_pocketable_small"
-local STIMM_ICON_MATERIAL = "content/ui/materials/icons/pocketables/hud/syringe_broker"
-local STIMM_PACKAGE_REFERENCE_NAME = "StimmCountdown"
-local STIMM_READY_SOUND_EVENT_DEFAULT = "wwise/events/ui/play_hud_heal_2d"
+local STIMM_ABILITY_TYPE = StimmCountdownCore.default_ability_type
+local WEAPON_HANDLER_NAME = "HudElementPlayerWeaponHandler"
+local TIMER_WIDGET_NAME = "stimm_timer"
+local TIMER_WIDGET_VERSION = 2
+local TIMER_BASE_OFFSET_X = -60
+local TIMER_LAYER_OFFSET = 10
+local TIMER_TEXT_WIDTH = 300
+local TIMER_TEXT_HEIGHT = 80
+local CHARGES_FONT_SCALE = 0.7
+local HUD_ELEMENT_CLASS_NAME = "HudElementStimmCountdown"
+local HUD_ELEMENT_DRAW_LAYER = 301
 
-local ACTIVE_COLOR = UIHudSettings.color_tint_main_1
-local COOLDOWN_COLOR = UIHudSettings.color_tint_alert_2
-local READY_COLOR = UIHudSettings.color_tint_main_2
-local NOTIFICATION_LINE_DEFAULT = UIHudSettings.color_tint_main_2
-local NOTIFICATION_ICON_DEFAULT = UIHudSettings.color_tint_main_2
-local NOTIFICATION_TEXT_DEFAULT = UIHudSettings.color_tint_main_1
-local NOTIFICATION_BACKGROUND_DEFAULT = Color.terminal_grid_background(180, true)
+local settings_cache = StimmCountdownSettings.cache
+local hud_colors = StimmCountdownSettings.hud_colors
+local set_existing_color = StimmCountdownColors.set_existing_color
 
-local settings_cache = {
-	show_decimals = true,
-	show_active = true,
-	show_cooldown = true,
-	show_ready_notification = true,
-	enable_ready_override = false,
-	enable_active_override = false,
-	enable_cooldown_override = false,
-	enable_notification_override = false,
-	ready_countdown_color = READY_COLOR,
-	ready_icon_color = READY_COLOR,
-	active_countdown_color = ACTIVE_COLOR,
-	active_icon_color = ACTIVE_COLOR,
-	cooldown_countdown_color = COOLDOWN_COLOR,
-	cooldown_icon_color = COOLDOWN_COLOR,
-	notification_line_color = NOTIFICATION_LINE_DEFAULT,
-	notification_icon_color = NOTIFICATION_ICON_DEFAULT,
-	notification_background_color = NOTIFICATION_BACKGROUND_DEFAULT,
-	notification_text_color = NOTIFICATION_TEXT_DEFAULT,
-	enable_ready_sound = false,
-	ready_sound_event = STIMM_READY_SOUND_EVENT_DEFAULT,
-	font_type = "machine_medium",
-	font_size = 30,
+local slot_context = StimmCountdownCore.create_context()
+local slot_result = StimmCountdownCore.create_internal_result()
+local charges_text_cache = {}
+
+StimmCountdownSettings.refresh_settings()
+StimmCountdownNotify.init(StimmCountdownSettings)
+
+mod._stimm_countdown_settings = StimmCountdownSettings
+mod._stimm_countdown_modules = {
+	settings = StimmCountdownSettings,
+	core = StimmCountdownCore,
+	colors = StimmCountdownColors,
+	notify = StimmCountdownNotify,
+	compat = StimmCountdownCompat,
 }
+mod.stimm_countdown_api = StimmCountdownApi.init(StimmCountdownCore, StimmCountdownSettings)
 
-local stimm_icon_package_load_id = nil
+local function get_slot_element_from_handler(handler)
+	local slot_data = handler and handler._player_weapons and handler._player_weapons[STIMM_SLOT_NAME]
 
-local function ensure_stimm_icon_package_loaded()
-	if stimm_icon_package_load_id then
-		return
-	end
-
-	local package_manager = Managers.package
-
-	if not package_manager or type(package_manager.load) ~= "function" then
-		return
-	end
-
-	local ok, load_id = pcall(function()
-		return package_manager:load(STIMM_ICON_MATERIAL, STIMM_PACKAGE_REFERENCE_NAME, nil, true)
-	end)
-
-	if ok then
-		stimm_icon_package_load_id = load_id
-	end
+	return slot_data and slot_data.hud_element_player_weapon
 end
 
-local function release_stimm_icon_package()
-	if not stimm_icon_package_load_id then
-		return
-	end
+local function get_stimm_slot_element()
+	local hud = Managers.ui and Managers.ui:get_hud()
+	local handler = hud and hud:element(WEAPON_HANDLER_NAME)
 
-	local package_manager = Managers.package
-
-	if package_manager and type(package_manager.release) == "function" then
-		pcall(function()
-			package_manager:release(stimm_icon_package_load_id)
-		end)
-	end
-
-	stimm_icon_package_load_id = nil
+	return get_slot_element_from_handler(handler)
 end
 
-local function resolve_color_from_setting_value(value, fallback)
-	if type(value) == "string" and Color[value] then
-		return Color[value](255, true)
-	end
-
-	return fallback
+local function get_charges_font_size(font_size)
+	return math.round(font_size * CHARGES_FONT_SCALE)
 end
 
-local function refresh_settings()
-	settings_cache.show_decimals = mod:get("show_decimals") ~= false
-	settings_cache.show_active = mod:get("show_active") ~= false
-	settings_cache.show_cooldown = mod:get("show_cooldown") ~= false
-	settings_cache.show_ready_notification = mod:get("show_ready_notification") ~= false
+local function create_text_style(font_size, color)
+	local style = table.clone(UIFontSettings.hud_body)
 
-	settings_cache.enable_ready_override = mod:get("enable_ready_color_override") == true
-	settings_cache.enable_active_override = mod:get("enable_active_color_override") == true
-	settings_cache.enable_cooldown_override = mod:get("enable_cooldown_color_override") == true
+	style.font_type = settings_cache.font_type
+	style.font_size = font_size
+	style.drop_shadow = true
+	style.horizontal_alignment = "right"
+	style.vertical_alignment = "center"
+	style.text_horizontal_alignment = "right"
+	style.text_vertical_alignment = "center"
+	style.text_color = table.clone(color)
+	style.size = { TIMER_TEXT_WIDTH, TIMER_TEXT_HEIGHT }
+	style.offset = { 0, 0, TIMER_LAYER_OFFSET }
 
-	settings_cache.ready_countdown_color = resolve_color_from_setting_value(mod:get("ready_countdown_color"), READY_COLOR)
-	settings_cache.ready_icon_color = resolve_color_from_setting_value(mod:get("ready_icon_color"), READY_COLOR)
-	settings_cache.active_countdown_color = resolve_color_from_setting_value(mod:get("active_countdown_color"), ACTIVE_COLOR)
-	settings_cache.active_icon_color = resolve_color_from_setting_value(mod:get("active_icon_color"), ACTIVE_COLOR)
-	settings_cache.cooldown_countdown_color = resolve_color_from_setting_value(mod:get("cooldown_countdown_color"), COOLDOWN_COLOR)
-	settings_cache.cooldown_icon_color = resolve_color_from_setting_value(mod:get("cooldown_icon_color"), COOLDOWN_COLOR)
-
-	settings_cache.enable_notification_override = mod:get("enable_notification_color_override") == true
-	settings_cache.notification_line_color = resolve_color_from_setting_value(mod:get("notification_line_color"), NOTIFICATION_LINE_DEFAULT)
-	settings_cache.notification_icon_color = resolve_color_from_setting_value(mod:get("notification_icon_color"), NOTIFICATION_ICON_DEFAULT)
-	settings_cache.notification_background_color = resolve_color_from_setting_value(mod:get("notification_background_color"), NOTIFICATION_BACKGROUND_DEFAULT)
-	settings_cache.notification_text_color = resolve_color_from_setting_value(mod:get("notification_text_color"), NOTIFICATION_TEXT_DEFAULT)
-	settings_cache.enable_ready_sound = mod:get("enable_ready_sound") == true
-	settings_cache.ready_sound_event = mod:get("ready_sound_event") or STIMM_READY_SOUND_EVENT_DEFAULT
-	settings_cache.font_type = mod:get("font_type") or "machine_medium"
-	settings_cache.font_size = mod:get("font_size") or 30
+	return style
 end
 
-refresh_settings()
+local function create_timer_widget_definition()
+	local font_size = settings_cache.font_size
 
-mod.on_all_mods_loaded = function()
-	ensure_stimm_icon_package_loaded()
-end
-
-mod.on_unload = function()
-	release_stimm_icon_package()
-end
-
-mod.stimm_countdown_api = {
-	pocketable_profiles = {
+	return UIWidget.create_definition({
 		{
-			id = "broker_syringe",
-			archetype_name = "broker",
-			ability_type = "pocketable_ability",
-			ability_group = "broker_syringe",
-			active_buff_template = "syringe_broker_buff",
-		},
-	},
-	buff_entries = {
-		{ template = "syringe_broker_buff", archetype_name = "broker" },
-		{ template = "syringe_speed_boost_buff" },
-		{ template = "syringe_power_boost_buff" },
-		{ template = "syringe_ability_boost_buff" },
-		{ template = "syringe_heal_corruption_buff" },
-	},
-	get_display_for_unit = function(player_unit)
-		if mod.is_enabled and not mod:is_enabled() then
-			return nil
-		end
-
-		local api = mod.stimm_countdown_api
-		local settings = {
-			show_active = mod:get("show_active") ~= false,
-			show_cooldown = mod:get("show_cooldown") ~= false,
-			show_decimals = mod:get("show_decimals") ~= false,
-		}
-
-		return StimmCountdownCore.compute_timer_display_for_consuming_mods(
-			player_unit,
-			settings,
-			api.pocketable_profiles,
-			api.buff_entries
-		)
-	end,
-}
-
-mod.on_setting_changed = function(setting_id)
-	if setting_id == "reset_color_settings" then
-		if mod:get("reset_color_settings") == 1 then
-			mod:notify(mod:localize("reset_color_settings"))
-			mod:set("reset_color_settings", 0)
-			mod:set("enable_ready_color_override", false)
-			mod:set("ready_icon_color", "ui_hud_green_light")
-			mod:set("enable_active_color_override", false)
-			mod:set("active_countdown_color", "ui_terminal_highlight")
-			mod:set("active_icon_color", "ui_terminal_highlight")
-			mod:set("enable_cooldown_color_override", false)
-			mod:set("cooldown_countdown_color", "ui_interaction_critical")
-			mod:set("cooldown_icon_color", "ui_interaction_critical")
-			mod:set("enable_notification_color_override", false)
-			mod:set("notification_text_color", "terminal_text_body")
-			mod:set("notification_icon_color", "terminal_text_body")
-			mod:set("notification_background_color", "terminal_grid_background")
-			mod:set("notification_line_color", "terminal_corner_selected")
-		end
-	elseif setting_id == "reset_font_settings" then
-		if mod:get("reset_font_settings") == 1 then
-			mod:notify(mod:localize("reset_font_settings"))
-			mod:set("reset_font_settings", 0)
-			mod:set("font_type", "machine_medium")
-			mod:set("font_size", 30)
-		end
-	elseif setting_id == "reset_sound_settings" then
-		if mod:get("reset_sound_settings") == 1 then
-			mod:notify(mod:localize("reset_sound_settings"))
-			mod:set("reset_sound_settings", 0)
-			mod:set("enable_ready_sound", false)
-			mod:set("ready_sound_event", STIMM_READY_SOUND_EVENT_DEFAULT)
-		end
-	end
-	refresh_settings()
-end
-
-local function colors_equal_rgba(a, b, include_alpha)
-	if not a or not b then
-		return false
-	end
-
-	local start_index = include_alpha and 1 or 2
-	for i = start_index, 4 do
-		if a[i] ~= b[i] then
-			return false
-		end
-	end
-
-	return true
-end
-
-local function set_existing_rgba(target, source, preserve_target_alpha)
-	if not target or not source then
-		return false
-	end
-
-	if preserve_target_alpha then
-		if colors_equal_rgba(target, source, false) then
-			return false
-		end
-
-		target[2] = source[2]
-		target[3] = source[3]
-		target[4] = source[4]
-
-		return true
-	end
-
-	if colors_equal_rgba(target, source, true) then
-		return false
-	end
-
-	target[1] = source[1]
-	target[2] = source[2]
-	target[3] = source[3]
-	target[4] = source[4]
-
-	return true
-end
-
-local function ensure_original_colors_saved(self, icon_widget, background_widget)
-	if self._stimmcountdown_original_colors then
-		return
-	end
-
-	local originals = {}
-
-	if icon_widget and icon_widget.style then
-		local icon_style = icon_widget.style.icon
-		local icon_done_style = icon_widget.style.icon_cooldown_done
-
-		if icon_style then
-			originals.icon_color = icon_style.color and table.clone(icon_style.color) or nil
-			originals.icon_default_color = icon_style.default_color and table.clone(icon_style.default_color) or nil
-			originals.icon_highlight_color = icon_style.highlight_color and table.clone(icon_style.highlight_color) or nil
-		end
-
-		if icon_done_style then
-			originals.icon_done_color = icon_done_style.color and table.clone(icon_done_style.color) or nil
-			originals.icon_done_default_color = icon_done_style.default_color and table.clone(icon_done_style.default_color) or nil
-			originals.icon_done_highlight_color = icon_done_style.highlight_color and table.clone(icon_done_style.highlight_color) or nil
-		end
-	end
-
-	if background_widget and background_widget.style then
-		local line_style = background_widget.style.line
-		local bg_style = background_widget.style.background
-
-		if line_style then
-			originals.line_color = line_style.color and table.clone(line_style.color) or nil
-			originals.line_default_color = line_style.default_color and table.clone(line_style.default_color) or nil
-			originals.line_highlight_color = line_style.highlight_color and table.clone(line_style.highlight_color) or nil
-		end
-
-		if bg_style then
-			originals.background_color = bg_style.color and table.clone(bg_style.color) or nil
-		end
-	end
-
-	self._stimmcountdown_original_colors = originals
-end
-
-local function apply_icon_and_background_colors(self, icon_widget, background_widget, icon_color, line_color, bg_color)
-	if not icon_color and not line_color and not bg_color then
-		return
-	end
-
-	ensure_original_colors_saved(self, icon_widget, background_widget)
-	self._stimmcountdown_has_overridden_colors = true
-
-	local icon_dirty = false
-	local background_dirty = false
-
-	if icon_widget and icon_widget.style and icon_color then
-		local icon_style = icon_widget.style.icon
-		local icon_done_style = icon_widget.style.icon_cooldown_done
-
-		if icon_style then
-			if icon_style.color and not colors_equal_rgba(icon_style.color, icon_color, false) then
-				icon_style.color = table.clone(icon_style.color)
-				icon_dirty = set_existing_rgba(icon_style.color, icon_color, true) or icon_dirty
-			end
-
-			if icon_style.default_color and not colors_equal_rgba(icon_style.default_color, icon_color, false) then
-				icon_style.default_color = table.clone(icon_style.default_color)
-				icon_dirty = set_existing_rgba(icon_style.default_color, icon_color, true) or icon_dirty
-			end
-
-			if icon_style.highlight_color and not colors_equal_rgba(icon_style.highlight_color, icon_color, false) then
-				icon_style.highlight_color = table.clone(icon_style.highlight_color)
-				icon_dirty = set_existing_rgba(icon_style.highlight_color, icon_color, true) or icon_dirty
-			end
-		end
-
-		if icon_done_style then
-			if icon_done_style.color and not colors_equal_rgba(icon_done_style.color, icon_color, false) then
-				icon_done_style.color = table.clone(icon_done_style.color)
-				icon_dirty = set_existing_rgba(icon_done_style.color, icon_color, true) or icon_dirty
-			end
-
-			if icon_done_style.default_color and not colors_equal_rgba(icon_done_style.default_color, icon_color, false) then
-				icon_done_style.default_color = table.clone(icon_done_style.default_color)
-				icon_dirty = set_existing_rgba(icon_done_style.default_color, icon_color, true) or icon_dirty
-			end
-
-			if icon_done_style.highlight_color and not colors_equal_rgba(icon_done_style.highlight_color, icon_color, false) then
-				icon_done_style.highlight_color = table.clone(icon_done_style.highlight_color)
-				icon_dirty = set_existing_rgba(icon_done_style.highlight_color, icon_color, true) or icon_dirty
-			end
-		end
-	end
-
-	if background_widget and background_widget.style then
-		local line_style = background_widget.style.line
-		local bg_style = background_widget.style.background
-
-		if line_style and line_color then
-			if line_style.color and not colors_equal_rgba(line_style.color, line_color, false) then
-				line_style.color = table.clone(line_style.color)
-				background_dirty = set_existing_rgba(line_style.color, line_color, true) or background_dirty
-			end
-
-			if line_style.default_color and not colors_equal_rgba(line_style.default_color, line_color, false) then
-				line_style.default_color = table.clone(line_style.default_color)
-				background_dirty = set_existing_rgba(line_style.default_color, line_color, true) or background_dirty
-			end
-
-			if line_style.highlight_color and not colors_equal_rgba(line_style.highlight_color, line_color, false) then
-				line_style.highlight_color = table.clone(line_style.highlight_color)
-				background_dirty = set_existing_rgba(line_style.highlight_color, line_color, true) or background_dirty
-			end
-		end
-
-		if bg_style and bg_style.color and bg_color then
-			if not colors_equal_rgba(bg_style.color, bg_color, true) then
-				bg_style.color = table.clone(bg_style.color)
-				background_dirty = set_existing_rgba(bg_style.color, bg_color, false) or background_dirty
-			end
-		end
-	end
-
-	if icon_dirty and icon_widget then
-		icon_widget.dirty = true
-	end
-
-	if background_dirty and background_widget then
-		background_widget.dirty = true
-	end
-end
-
-local function restore_original_colors(self, icon_widget, background_widget)
-	if not self._stimmcountdown_has_overridden_colors then
-		return
-	end
-
-	local originals = self._stimmcountdown_original_colors
-	if not originals then
-		self._stimmcountdown_has_overridden_colors = false
-		return
-	end
-
-	local icon_dirty = false
-	local background_dirty = false
-
-	if icon_widget and icon_widget.style then
-		local icon_style = icon_widget.style.icon
-		local icon_done_style = icon_widget.style.icon_cooldown_done
-
-		if icon_style then
-			if icon_style.color and originals.icon_color and not colors_equal_rgba(icon_style.color, originals.icon_color, false) then
-				icon_style.color = table.clone(icon_style.color)
-				icon_dirty = set_existing_rgba(icon_style.color, originals.icon_color, true) or icon_dirty
-			end
-
-			if icon_style.default_color and originals.icon_default_color and not colors_equal_rgba(icon_style.default_color, originals.icon_default_color, false) then
-				icon_style.default_color = table.clone(icon_style.default_color)
-				icon_dirty = set_existing_rgba(icon_style.default_color, originals.icon_default_color, true) or icon_dirty
-			end
-
-			if icon_style.highlight_color and originals.icon_highlight_color and not colors_equal_rgba(icon_style.highlight_color, originals.icon_highlight_color, false) then
-				icon_style.highlight_color = table.clone(icon_style.highlight_color)
-				icon_dirty = set_existing_rgba(icon_style.highlight_color, originals.icon_highlight_color, true) or icon_dirty
-			end
-		end
-
-		if icon_done_style then
-			if icon_done_style.color and originals.icon_done_color and not colors_equal_rgba(icon_done_style.color, originals.icon_done_color, false) then
-				icon_done_style.color = table.clone(icon_done_style.color)
-				icon_dirty = set_existing_rgba(icon_done_style.color, originals.icon_done_color, true) or icon_dirty
-			end
-
-			if icon_done_style.default_color and originals.icon_done_default_color and not colors_equal_rgba(icon_done_style.default_color, originals.icon_done_default_color, false) then
-				icon_done_style.default_color = table.clone(icon_done_style.default_color)
-				icon_dirty = set_existing_rgba(icon_done_style.default_color, originals.icon_done_default_color, true) or icon_dirty
-			end
-
-			if icon_done_style.highlight_color and originals.icon_done_highlight_color and not colors_equal_rgba(icon_done_style.highlight_color, originals.icon_done_highlight_color, false) then
-				icon_done_style.highlight_color = table.clone(icon_done_style.highlight_color)
-				icon_dirty = set_existing_rgba(icon_done_style.highlight_color, originals.icon_done_highlight_color, true) or icon_dirty
-			end
-		end
-	end
-
-	if background_widget and background_widget.style then
-		local line_style = background_widget.style.line
-		local bg_style = background_widget.style.background
-
-		if line_style then
-			if line_style.color and originals.line_color and not colors_equal_rgba(line_style.color, originals.line_color, false) then
-				line_style.color = table.clone(line_style.color)
-				background_dirty = set_existing_rgba(line_style.color, originals.line_color, true) or background_dirty
-			end
-
-			if line_style.default_color and originals.line_default_color and not colors_equal_rgba(line_style.default_color, originals.line_default_color, false) then
-				line_style.default_color = table.clone(line_style.default_color)
-				background_dirty = set_existing_rgba(line_style.default_color, originals.line_default_color, true) or background_dirty
-			end
-
-			if line_style.highlight_color and originals.line_highlight_color and not colors_equal_rgba(line_style.highlight_color, originals.line_highlight_color, false) then
-				line_style.highlight_color = table.clone(line_style.highlight_color)
-				background_dirty = set_existing_rgba(line_style.highlight_color, originals.line_highlight_color, true) or background_dirty
-			end
-		end
-
-		if bg_style and bg_style.color and originals.background_color then
-			if not colors_equal_rgba(bg_style.color, originals.background_color, true) then
-				bg_style.color = table.clone(bg_style.color)
-				bg_style.color[1] = originals.background_color[1]
-				bg_style.color[2] = originals.background_color[2]
-				bg_style.color[3] = originals.background_color[3]
-				bg_style.color[4] = originals.background_color[4]
-				background_dirty = true
-			end
-		end
-	end
-
-	if icon_dirty and icon_widget then
-		icon_widget.dirty = true
-	end
-
-	if background_dirty and background_widget then
-		background_widget.dirty = true
-	end
-
-	self._stimmcountdown_has_overridden_colors = false
-end
-
-local add_definitions = function(definitions)
-	if not definitions then
-		return
-	end
-
-	definitions.scenegraph_definition = definitions.scenegraph_definition or {}
-	definitions.widget_definitions = definitions.widget_definitions or {}
-
-	local stimm_timer_text_style = table.clone(UIFontSettings.hud_body)
-	stimm_timer_text_style.font_type = settings_cache.font_type
-	stimm_timer_text_style.font_size = settings_cache.font_size
-	stimm_timer_text_style.drop_shadow = true
-	stimm_timer_text_style.text_horizontal_alignment = "right"
-	stimm_timer_text_style.text_vertical_alignment = "center"
-	stimm_timer_text_style.text_color = table.clone(COOLDOWN_COLOR)
-	stimm_timer_text_style.offset = { -60, 0, 10 }
-
-	definitions.widget_definitions.stimm_timer = UIWidget.create_definition({
-		{
-			visible = false,
 			pass_type = "text",
 			style_id = "text",
 			value = "",
 			value_id = "text",
-			style = stimm_timer_text_style,
+			style = create_text_style(font_size, hud_colors.cooldown),
+			visibility_function = function(content)
+				return content.text ~= ""
+			end,
 		},
-	}, "background")
+		{
+			pass_type = "text",
+			style_id = "charges",
+			value = "",
+			value_id = "charges",
+			style = create_text_style(get_charges_font_size(font_size), hud_colors.charges),
+			visibility_function = function(content)
+				return content.charges ~= ""
+			end,
+		},
+	}, "background", { visible = false, stimm_timer_version = TIMER_WIDGET_VERSION })
 end
+
+local timer_widget_definition = create_timer_widget_definition()
 
 mod:hook_require(
 	"scripts/ui/hud/elements/player_weapon/hud_element_player_weapon_definitions",
 	function(definitions)
-		add_definitions(definitions)
+		if not definitions then
+			return
+		end
+
+		definitions.widget_definitions = definitions.widget_definitions or {}
+		definitions.widget_definitions[TIMER_WIDGET_NAME] = timer_widget_definition
 	end
 )
 
-local function play_sound_event(event_name, ui_element)
-	if not event_name or event_name == "" then
-		return false
+-- Slots created before a mod reload may carry an outdated widget or none at all.
+local function ensure_timer_widget(element, ui_renderer)
+	local widget = element._widgets_by_name[TIMER_WIDGET_NAME]
+
+	if widget and widget.content.stimm_timer_version == TIMER_WIDGET_VERSION then
+		return widget
 	end
 
-	if ui_element and ui_element._play_sound then
-		ui_element:_play_sound(event_name)
-		return true
+	local widgets = element._widgets
+
+	if not widgets or not ui_renderer then
+		return nil
 	end
 
-	local world_manager = Managers.world
-	if not world_manager or not world_manager.world then
-		return false
+	local new_widget = element:_create_widget(TIMER_WIDGET_NAME, timer_widget_definition)
+	local replaced = false
+
+	if widget then
+		UIWidget.destroy(ui_renderer, widget)
+
+		for i = 1, #widgets do
+			if widgets[i] == widget then
+				widgets[i] = new_widget
+				replaced = true
+
+				break
+			end
+		end
 	end
 
-	local world = world_manager:world("level_world")
-	if not world or not world_manager.wwise_world then
-		return false
+	if not replaced then
+		widgets[#widgets + 1] = new_widget
 	end
 
-	local wwise_world = world_manager:wwise_world(world)
-	if not wwise_world then
-		return false
-	end
-
-	WwiseWorld.trigger_resource_event(wwise_world, event_name)
-	return true
+	return new_widget
 end
 
-mod:hook_safe("HudElementPlayerWeapon", "update", function(self, dt, t, ui_renderer, render_settings, input_service)
-	if not self._slot_name or self._slot_name ~= STIMM_SLOT_NAME then
+local function hide_timer_widget(widget)
+	local content = widget.content
+
+	if content.visible == false and content.text == "" and (content.charges == nil or content.charges == "") then
+		return
+	end
+
+	content.text = ""
+
+	if content.charges ~= nil then
+		content.charges = ""
+	end
+
+	content.visible = false
+	widget.dirty = true
+end
+
+local function update_text_pass(content, style, value_id, text, color, font_type, font_size, offset_y)
+	local changed = false
+
+	if content[value_id] ~= text then
+		content[value_id] = text
+		changed = true
+	end
+
+	if text == "" then
+		return changed
+	end
+
+	if set_existing_color(style.text_color, color, false) then
+		changed = true
+	end
+
+	if style.font_type ~= font_type then
+		style.font_type = font_type
+		changed = true
+	end
+
+	if style.font_size ~= font_size then
+		style.font_size = font_size
+		changed = true
+	end
+
+	if style.offset[2] ~= offset_y then
+		style.offset[2] = offset_y
+		changed = true
+	end
+
+	return changed
+end
+
+local function show_timer_widget(widget, text, color, offset_x, offset_y, charges_text, charges_color)
+	local content = widget.content
+	local offset = widget.offset
+	local font_type = settings_cache.font_type
+	local font_size = settings_cache.font_size
+	local charges_font_size = get_charges_font_size(font_size)
+	local text_offset_y = 0
+	local charges_offset_y = 0
+	local changed = false
+
+	if text ~= "" and charges_text ~= "" then
+		text_offset_y = -math.round(charges_font_size * 0.5)
+		charges_offset_y = math.round(font_size * 0.5)
+	end
+
+	if not content.visible then
+		content.visible = true
+		changed = true
+	end
+
+	if offset[1] ~= offset_x or offset[2] ~= offset_y then
+		offset[1] = offset_x
+		offset[2] = offset_y
+		changed = true
+	end
+
+	if update_text_pass(content, widget.style.text, "text", text, color, font_type, font_size, text_offset_y) then
+		changed = true
+	end
+
+	if update_text_pass(content, widget.style.charges, "charges", charges_text, charges_color, font_type, charges_font_size, charges_offset_y) then
+		changed = true
+	end
+
+	if changed then
+		widget.dirty = true
+	end
+end
+
+local function format_charges(charges, max_charges)
+	local texts_by_charges = charges_text_cache[max_charges]
+
+	if not texts_by_charges then
+		texts_by_charges = {}
+		charges_text_cache[max_charges] = texts_by_charges
+	end
+
+	local text = texts_by_charges[charges]
+
+	if not text then
+		text = string.format("%d/%d", charges, max_charges)
+		texts_by_charges[charges] = text
+	end
+
+	return text
+end
+
+local function reset_cooldown_tracking(element)
+	if element then
+		element._stimmcountdown_was_on_cooldown = false
+	end
+end
+
+local function cleanup_stimm_slot_element(element)
+	if not element then
+		return
+	end
+
+	element._stimmcountdown_state = nil
+
+	StimmCountdownColors.restore(element)
+
+	local widget = element._widgets_by_name and element._widgets_by_name[TIMER_WIDGET_NAME]
+
+	if widget then
+		hide_timer_widget(widget)
+	end
+
+	reset_cooldown_tracking(element)
+end
+
+local function on_stimm_became_ready()
+	StimmCountdownNotify.on_stimm_became_ready()
+end
+
+local function track_cooldown(element, result)
+	if result.state == "unavailable" then
+		element._stimmcountdown_was_on_cooldown = false
+	elseif result.has_cooldown then
+		element._stimmcountdown_was_on_cooldown = true
+	elseif element._stimmcountdown_was_on_cooldown and result.is_ready then
+		element._stimmcountdown_was_on_cooldown = false
+
+		on_stimm_became_ready()
+	end
+end
+
+local function apply_slot_colors(element)
+	local icon_color = StimmCountdownSettings.get_state_icon_color(element._stimmcountdown_state)
+
+	if icon_color and settings_cache.color_compat_mode == "yield" and StimmCountdownCompat.is_slot_recolored_by_other_mod(element) then
+		icon_color = nil
+	end
+
+	StimmCountdownColors.apply(element, icon_color, settings_cache.slot_background_mode)
+end
+
+local function update_slot_timer(element, widget, result)
+	local text = ""
+	local color = hud_colors.cooldown
+
+	if result.visible then
+		text = result.text
+		color = result.phase == "active" and StimmCountdownSettings.get_active_timer_color() or StimmCountdownSettings.get_cooldown_timer_color()
+	elseif result.state == "ready" and result.next_charge_remaining_time > 0 and settings_cache.show_cooldown and settings_cache.show_next_charge_timer then
+		text = StimmCountdownCore.format_seconds(result.next_charge_remaining_time, settings_cache.show_decimals)
+		color = StimmCountdownSettings.get_cooldown_timer_color()
+	end
+
+	local charges_text = ""
+
+	if settings_cache.show_charges and result.max_charges > 1 then
+		charges_text = format_charges(result.charges, result.max_charges)
+	end
+
+	if text == "" and charges_text == "" then
+		hide_timer_widget(widget)
+
+		return
+	end
+
+	show_timer_widget(
+		widget,
+		text,
+		color,
+		TIMER_BASE_OFFSET_X + settings_cache.timer_offset_x,
+		(element._height_offset or 0) + settings_cache.timer_offset_y,
+		charges_text,
+		text ~= "" and color or hud_colors.charges
+	)
+end
+
+mod:hook_safe("HudElementPlayerWeapon", "update", function(self, dt, t, ui_renderer)
+	if self._slot_name ~= STIMM_SLOT_NAME then
+		return
+	end
+
+	local ability_extension = self._ability_extension
+
+	if not ability_extension then
+		cleanup_stimm_slot_element(self)
+
+		return
+	end
+
+	if not StimmCountdownCore.validate_ability_extension(ability_extension) or not ability_extension:ability_is_equipped(STIMM_ABILITY_TYPE) then
+		if self._stimmcountdown_state then
+			cleanup_stimm_slot_element(self)
+		end
+
 		return
 	end
 
 	local widgets_by_name = self._widgets_by_name
+
 	if not widgets_by_name then
 		return
 	end
 
-	local widget = widgets_by_name.stimm_timer
+	local widget = ensure_timer_widget(self, ui_renderer)
+
 	if not widget then
 		return
 	end
 
-	local icon_widget = widgets_by_name.icon
-	local background_widget = widgets_by_name.background
+	local player = self._data and self._data.player
 
-	if mod.is_enabled and not mod:is_enabled() then
-		restore_original_colors(self, icon_widget, background_widget)
-		widget.content.text = ""
-		widget.content.visible = false
-		widget.visible = false
-		widget.dirty = true
-		return
-	end
-
-	local data = self._data
-	if not data then
-		restore_original_colors(self, icon_widget, background_widget)
-		widget.content.visible = false
-		return
-	end
-
-	local player = Managers.player:local_player(1)
 	if not player or not player:unit_is_alive() then
-		restore_original_colors(self, icon_widget, background_widget)
-		widget.content.visible = false
+		cleanup_stimm_slot_element(self)
+
 		return
 	end
 
-	local player_unit = player.player_unit
+	local extensions = self._parent and self._parent:player_extensions()
+	local buff_extension = extensions and extensions.buff
 
-	local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
 	if not buff_extension then
-		restore_original_colors(self, icon_widget, background_widget)
-		widget.content.visible = false
+		cleanup_stimm_slot_element(self)
+
 		return
 	end
 
-	local tr = StimmCountdownCore.compute_pocketable_stimm_timer_state(player_unit, {
-		show_active = settings_cache.show_active,
-		show_cooldown = settings_cache.show_cooldown,
-		show_decimals = settings_cache.show_decimals,
-	}, mod.stimm_countdown_api.pocketable_profiles)
+	StimmCountdownCore.fill_context(slot_context, player, player.player_unit, ability_extension, buff_extension)
 
-	if not tr.has_matched_pocketable then
-		restore_original_colors(self, icon_widget, background_widget)
-		widget.content.text = ""
-		widget.content.visible = false
-		widget.visible = false
-		widget.dirty = true
+	local result = StimmCountdownCore.compute_pocketable_stimm_timer_state(slot_context, settings_cache, slot_result)
+
+	StimmCountdownCore.clear_context(slot_context)
+
+	if not result.has_matched_pocketable then
+		cleanup_stimm_slot_element(self)
+
 		return
 	end
 
-	local display_text = tr.text
-	local display_color = COOLDOWN_COLOR
-	local should_show = tr.visible
+	self._stimmcountdown_state = result.state
 
-	local show_ready_notification = settings_cache.show_ready_notification
+	track_cooldown(self, result)
 
-	local enable_ready_override = settings_cache.enable_ready_override
-	local enable_active_override = settings_cache.enable_active_override
-	local enable_cooldown_override = settings_cache.enable_cooldown_override
-
-	local ready_icon_color = settings_cache.ready_icon_color
-	local active_countdown_color = settings_cache.active_countdown_color
-	local active_icon_color = settings_cache.active_icon_color
-	local cooldown_countdown_color = settings_cache.cooldown_countdown_color
-	local cooldown_icon_color = settings_cache.cooldown_icon_color
-	local enable_notification_override = settings_cache.enable_notification_override
-	local notification_line_color = settings_cache.notification_line_color
-	local notification_icon_color = settings_cache.notification_icon_color
-	local notification_background_color = settings_cache.notification_background_color
-	local notification_text_color = settings_cache.notification_text_color
-	local enable_ready_sound = settings_cache.enable_ready_sound
-	local ready_sound_event = settings_cache.ready_sound_event
-	local icon_color_to_apply = nil
-	local line_color_to_apply = nil
-	local bg_color_to_apply = nil
-
-	local has_cooldown = tr.has_cooldown
-	local is_ready = tr.is_ready
-
-	if tr.phase == "active" then
-		display_color = enable_active_override and active_countdown_color or ACTIVE_COLOR
-
-		if enable_active_override then
-			icon_color_to_apply = active_icon_color
-			line_color_to_apply = active_icon_color
-			bg_color_to_apply = active_icon_color
-		end
-	elseif tr.is_ready then
-		if enable_ready_override then
-			icon_color_to_apply = ready_icon_color
-			line_color_to_apply = ready_icon_color
-			bg_color_to_apply = ready_icon_color
-		end
-	elseif tr.phase == "cooldown" then
-		display_color = enable_cooldown_override and cooldown_countdown_color or COOLDOWN_COLOR
-
-		if enable_cooldown_override then
-			icon_color_to_apply = cooldown_icon_color
-			line_color_to_apply = cooldown_icon_color
-			bg_color_to_apply = cooldown_icon_color
-		end
+	if settings_cache.color_compat_mode ~= "override" then
+		apply_slot_colors(self)
 	end
 
-	if has_cooldown then
-		if not self._stimmcountdown_was_on_cooldown then
-			self._stimmcountdown_was_on_cooldown = true
-		end
-	elseif self._stimmcountdown_was_on_cooldown then
-		self._stimmcountdown_was_on_cooldown = false
-		if is_ready and enable_ready_sound then
-			play_sound_event(ready_sound_event, self)
-		end
-	end
-
-	if show_ready_notification then
-		if self._stimm_ready_prev == nil then
-			self._stimm_ready_prev = is_ready
-			self._stimm_prev_has_cooldown = has_cooldown
-		else
-			local became_ready_after_cooldown = is_ready and not self._stimm_ready_prev and (self._stimm_prev_has_cooldown or has_cooldown)
-
-			if became_ready_after_cooldown then
-				ensure_stimm_icon_package_loaded()
-
-				local line_color = enable_notification_override and notification_line_color or NOTIFICATION_LINE_DEFAULT
-				local icon_color = enable_notification_override and notification_icon_color or NOTIFICATION_ICON_DEFAULT
-				local background_color = enable_notification_override and notification_background_color or NOTIFICATION_BACKGROUND_DEFAULT
-				local text_color = enable_notification_override and notification_text_color or NOTIFICATION_TEXT_DEFAULT
-				local line_1_text = mod:localize("stimm_ready_notification")
-				line_1_text = string.format("{#color(%d,%d,%d)}%s{#reset()}", text_color[2], text_color[3], text_color[4], line_1_text)
-
-				Managers.event:trigger("event_add_notification_message", "custom", {
-					icon = STIMM_ICON_MATERIAL,
-					icon_size = "currency",
-					color = table.clone(background_color),
-					line_color = table.clone(line_color),
-					icon_color = table.clone(icon_color),
-					line_1 = line_1_text,
-					show_shine = true,
-				})
-			end
-
-			self._stimm_ready_prev = is_ready
-			self._stimm_prev_has_cooldown = has_cooldown
-		end
-	end
-
-	if icon_color_to_apply or line_color_to_apply or bg_color_to_apply then
-		apply_icon_and_background_colors(self, icon_widget, background_widget, icon_color_to_apply, line_color_to_apply, bg_color_to_apply)
-	else
-		restore_original_colors(self, icon_widget, background_widget)
-	end
-
-	if not should_show then
-		widget.content.text = ""
-		widget.content.visible = false
-		widget.visible = false
-		widget.dirty = true
-		return
-	end
-
-	local text_style = widget.style.text
-	local text_content = widget.content
-	local text_color = text_style.text_color
-
-	text_content.text = display_text
-	text_content.visible = true
-	widget.visible = true
-
-	if not colors_equal_rgba(text_color, display_color, true) then
-		text_color[1] = display_color[1]
-		text_color[2] = display_color[2]
-		text_color[3] = display_color[3]
-		text_color[4] = display_color[4]
-	end
-
-	local font_type = settings_cache.font_type
-	local font_size = settings_cache.font_size
-
-	if text_style.font_type ~= font_type then
-		text_style.font_type = font_type
-	end
-
-	if text_style.font_size ~= font_size then
-		text_style.font_size = font_size
-	end
-
-	local height_offset = self._height_offset or 0
-	if text_style.offset[2] ~= height_offset then
-		text_style.offset[2] = height_offset
-	end
-
-	widget.dirty = true
+	update_slot_timer(self, widget, result)
 end)
 
+-- Colors are applied right before drawing, after every update hook of other mods has run.
+mod:hook("HudElementPlayerWeaponHandler", "draw", function(func, self, dt, t, ui_renderer, render_settings, input_service)
+	if settings_cache.color_compat_mode == "override" then
+		local element = get_slot_element_from_handler(self)
+
+		if element and element._stimmcountdown_state then
+			apply_slot_colors(element)
+		end
+	end
+
+	return func(self, dt, t, ui_renderer, render_settings, input_service)
+end)
+
+UIHudSettings.element_draw_layers[HUD_ELEMENT_CLASS_NAME] = HUD_ELEMENT_DRAW_LAYER
+
+mod:register_hud_element({
+	class_name = HUD_ELEMENT_CLASS_NAME,
+	filename = MODULES_PATH .. "hud_element_stimm_countdown",
+	use_hud_scale = true,
+	visibility_groups = { "alive", "communication_wheel", "tactical_overlay", "player_in_danger_zone" },
+	validation_function = function(params)
+		local game_mode_name = Managers.state.game_mode:game_mode_name()
+
+		return not params.renderer_name and game_mode_name ~= "hub" and game_mode_name ~= "prologue_hub"
+	end,
+})
+
+local function refresh_all_settings()
+	StimmCountdownSettings.refresh_settings()
+	StimmCountdownApi.clear_cache()
+	StimmCountdownNotify.cancel_preview()
+end
+
+local function reset_settings_group(group_name, message_key)
+	StimmCountdownSettings.reset_group(group_name)
+	StimmCountdownApi.clear_cache()
+	StimmCountdownNotify.cancel_preview()
+
+	mod:notify("%s", mod:localize(message_key))
+end
+
+mod.reset_color_settings = function()
+	reset_settings_group("color", "reset_color_settings_done")
+end
+
+mod.reset_font_settings = function()
+	reset_settings_group("font", "reset_font_settings_done")
+end
+
+mod.reset_sound_settings = function()
+	reset_settings_group("sound", "reset_sound_settings_done")
+end
+
+mod.reset_position_settings = function()
+	reset_settings_group("position", "reset_position_settings_done")
+end
+
+mod.preview_ready_sound = function()
+	StimmCountdownNotify.preview_ready_sound()
+end
+
+mod.on_all_mods_loaded = function()
+	StimmCountdownCompat.init()
+	StimmCountdownNotify.load_stimm_icon_package()
+end
+
+mod.on_enabled = function(initial_call)
+	refresh_all_settings()
+	reset_cooldown_tracking(get_stimm_slot_element())
+
+	if not initial_call then
+		StimmCountdownCompat.refresh()
+	end
+end
+
+mod.on_disabled = function(initial_call)
+	StimmCountdownApi.clear_cache()
+	StimmCountdownNotify.cancel_preview()
+
+	if not initial_call then
+		cleanup_stimm_slot_element(get_stimm_slot_element())
+	end
+end
+
+mod.on_unload = function(exit_game)
+	StimmCountdownApi.clear_cache()
+	StimmCountdownNotify.cancel_preview()
+
+	if not exit_game then
+		cleanup_stimm_slot_element(get_stimm_slot_element())
+	end
+
+	StimmCountdownNotify.release_packages()
+end
+
+mod.on_game_state_changed = function(status, state_name)
+	if status == "exit" and state_name == "StateGameplay" then
+		StimmCountdownApi.clear_cache()
+	end
+end
+
+mod.on_setting_changed = function(setting_id)
+	local previous_sound_event = settings_cache.ready_sound_event
+
+	if not StimmCountdownSettings.refresh_setting(setting_id) then
+		return
+	end
+
+	StimmCountdownApi.clear_cache()
+
+	if setting_id == "ready_sound_event" and settings_cache.enable_ready_sound and settings_cache.ready_sound_event ~= previous_sound_event then
+		StimmCountdownNotify.request_preview()
+	end
+end
+
+mod.on_settings_reset = function()
+	refresh_all_settings()
+end
+
+mod.update = function()
+	StimmCountdownNotify.update()
+end

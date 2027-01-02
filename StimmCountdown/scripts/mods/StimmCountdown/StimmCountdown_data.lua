@@ -1,108 +1,42 @@
 local mod = get_mod("StimmCountdown")
 
-local color_options = {}
+local StimmCountdownSettings = mod:io_dofile("StimmCountdown/scripts/mods/StimmCountdown/StimmCountdown_settings")
 
-for _, color_name in ipairs(Color.list) do
-	table.insert(
-		color_options,
-		{
-			text = color_name,
-			value = color_name,
-		}
-	)
+mod._stimm_countdown_settings = StimmCountdownSettings
+
+StimmCountdownSettings.migrate_settings()
+
+local get_default = StimmCountdownSettings.get_default
+local get_options = StimmCountdownSettings.get_options
+local get_range = StimmCountdownSettings.get_range
+
+local function create_color_widget(setting_id)
+	return {
+		setting_id = setting_id,
+		type = "color",
+		default_value = get_default(setting_id),
+		has_alpha = StimmCountdownSettings.color_has_alpha(setting_id),
+	}
 end
 
-table.sort(color_options, function(a, b)
-	return a.text < b.text
-end)
-
-local function get_color_options()
-	return table.clone(color_options)
+local function create_offset_widget(setting_id)
+	return {
+		setting_id = setting_id,
+		type = "numeric",
+		default_value = get_default(setting_id),
+		range = get_range(setting_id),
+		step_size_value = StimmCountdownSettings.offset_step_size,
+	}
 end
 
-local sound_options = {
-	{
-		text = "sound_option_hud_heal",
-		value = "wwise/events/ui/play_hud_heal_2d",
-	},
-	{
-		text = "sound_option_hud_health_station",
-		value = "wwise/events/ui/play_hud_health_station_2d",
-	},
-	{
-		text = "sound_option_hud_coherency_on",
-		value = "wwise/events/ui/play_hud_coherency_on",
-	},
-	{
-		text = "sound_option_hud_coherency_off",
-		value = "wwise/events/ui/play_hud_coherency_off",
-	},
-	{
-		text = "sound_option_ammo_refill",
-		value = "wwise/events/player/play_horde_mode_buff_ammo_refill",
-	},
-	{
-		text = "sound_option_grenade_refill",
-		value = "wwise/events/player/play_horde_mode_buff_grenade_refill",
-	},
-	{
-		text = "sound_option_dodge_melee_success",
-		value = "wwise/events/player/play_player_dodge_melee_success",
-	},
-	{
-		text = "sound_option_dodge_ranged_success",
-		value = "wwise/events/player/play_player_dodge_ranged_success",
-	},
-	{
-		text = "sound_option_indicator_crit",
-		value = "wwise/events/weapon/play_indicator_crit",
-	},
-	{
-		text = "sound_option_indicator_weakspot",
-		value = "wwise/events/weapon/play_indicator_weakspot",
-	},
-	{
-		text = "sound_option_heal_self_confirmation",
-		value = "wwise/events/weapon/play_horde_mode_heal_self_confirmation",
-	},
-	{
-		text = "sound_option_syringe_healed_by_ally",
-		value = "wwise/events/player/play_syringe_healed_by_ally",
-	},
-}
-
-local function get_sound_options()
-	return table.clone(sound_options)
-end
-
-local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
-local hud_body_font_settings = UIFontSettings.hud_body or {}
-
-local font_type_options = {
-	{
-		text = "font_option_machine_medium",
-		value = "machine_medium",
-	},
-	{
-		text = "font_option_proxima_nova_bold",
-		value = "proxima_nova_bold",
-	},
-	{
-		text = "font_option_proxima_nova_medium",
-		value = "proxima_nova_medium",
-	},
-	{
-		text = "font_option_itc_novarese_medium",
-		value = "itc_novarese_medium",
-	},
-	{
-		text = "font_option_itc_novarese_bold",
-		value = "itc_novarese_bold",
-	},
-}
-
-local function get_font_type_options()
-	return table.clone(font_type_options)
+local function create_reset_button(setting_id)
+	return {
+		setting_id = setting_id,
+		type = "button",
+		button_text = "reset_button",
+		button_trigger = "held",
+		function_name = setting_id,
+	}
 end
 
 return {
@@ -118,26 +52,60 @@ return {
 					{
 						setting_id = "show_active",
 						type = "checkbox",
-						default_value = true,
+						default_value = get_default("show_active"),
 						tooltip = "show_active_tooltip",
 					},
 					{
 						setting_id = "show_cooldown",
 						type = "checkbox",
-						default_value = true,
+						default_value = get_default("show_cooldown"),
 						tooltip = "show_cooldown_tooltip",
 					},
 					{
 						setting_id = "show_decimals",
 						type = "checkbox",
-						default_value = true,
+						default_value = get_default("show_decimals"),
 						tooltip = "show_decimals_tooltip",
 					},
 					{
-						setting_id = "show_ready_notification",
+						setting_id = "show_charges",
 						type = "checkbox",
-						default_value = true,
-						tooltip = "show_ready_notification_tooltip",
+						default_value = get_default("show_charges"),
+						tooltip = "show_charges_tooltip",
+					},
+					{
+						setting_id = "show_next_charge_timer",
+						type = "checkbox",
+						default_value = get_default("show_next_charge_timer"),
+						tooltip = "show_next_charge_timer_tooltip",
+					},
+				},
+			},
+			{
+				setting_id = "pickup_stimms_group",
+				type = "group",
+				sub_widgets = {
+					{
+						setting_id = "show_pickup_stimms",
+						type = "checkbox",
+						default_value = get_default("show_pickup_stimms"),
+						tooltip = "show_pickup_stimms_tooltip",
+						sub_widgets = {
+							{
+								setting_id = "pickup_stimm_color_by_type",
+								type = "checkbox",
+								default_value = get_default("pickup_stimm_color_by_type"),
+								tooltip = "pickup_stimm_color_by_type_tooltip",
+							},
+							create_offset_widget("pickup_stimm_offset_x"),
+							create_offset_widget("pickup_stimm_offset_y"),
+						},
+					},
+					{
+						setting_id = "show_heal_stimm",
+						type = "checkbox",
+						default_value = get_default("show_heal_stimm"),
+						tooltip = "show_heal_stimm_tooltip",
 					},
 				},
 			},
@@ -152,27 +120,10 @@ return {
 							{
 								setting_id = "enable_ready_color_override",
 								type = "checkbox",
-								default_value = false,
+								default_value = get_default("enable_ready_color_override"),
 								tooltip = "enable_ready_color_override_tooltip",
 								sub_widgets = {
-									-- {
-									-- 	setting_id = "ready_countdown_color",
-									-- 	type = "dropdown",
-									-- 	default_value = "ui_hud_green_light",
-									-- 	options = get_color_options(),
-									-- 	disabled = function()
-									-- 		return mod:get("enable_ready_color_override") ~= true
-									-- 	end,
-									-- },
-									{
-										setting_id = "ready_icon_color",
-										type = "dropdown",
-										default_value = "ui_hud_green_light",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_ready_color_override") ~= true
-										end,
-									},
+									create_color_widget("ready_icon_color"),
 								},
 							},
 						},
@@ -184,27 +135,11 @@ return {
 							{
 								setting_id = "enable_active_color_override",
 								type = "checkbox",
-								default_value = false,
+								default_value = get_default("enable_active_color_override"),
 								tooltip = "enable_active_color_override_tooltip",
 								sub_widgets = {
-									{
-										setting_id = "active_countdown_color",
-										type = "dropdown",
-										default_value = "ui_terminal_highlight",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_active_color_override") ~= true
-										end,
-									},
-									{
-										setting_id = "active_icon_color",
-										type = "dropdown",
-										default_value = "ui_terminal_highlight",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_active_color_override") ~= true
-										end,
-									},
+									create_color_widget("active_countdown_color"),
+									create_color_widget("active_icon_color"),
 								},
 							},
 						},
@@ -216,77 +151,57 @@ return {
 							{
 								setting_id = "enable_cooldown_color_override",
 								type = "checkbox",
-								default_value = false,
+								default_value = get_default("enable_cooldown_color_override"),
 								tooltip = "enable_cooldown_color_override_tooltip",
 								sub_widgets = {
-									{
-										setting_id = "cooldown_countdown_color",
-										type = "dropdown",
-										default_value = "ui_interaction_critical",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_cooldown_color_override") ~= true
-										end,
-									},
-									{
-										setting_id = "cooldown_icon_color",
-										type = "dropdown",
-										default_value = "ui_interaction_critical",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_cooldown_color_override") ~= true
-										end,
-									},
+									create_color_widget("cooldown_countdown_color"),
+									create_color_widget("cooldown_icon_color"),
 								},
 							},
 						},
 					},
 					{
-						setting_id = "notification_color_group",
+						setting_id = "slot_color_group",
 						type = "group",
+						sub_widgets = {
+							{
+								setting_id = "slot_background_mode",
+								type = "dropdown",
+								default_value = get_default("slot_background_mode"),
+								options = get_options("slot_background_mode"),
+								tooltip = "slot_background_mode_tooltip",
+							},
+							{
+								setting_id = "color_compat_mode",
+								type = "dropdown",
+								default_value = get_default("color_compat_mode"),
+								options = get_options("color_compat_mode"),
+								tooltip = "color_compat_mode_tooltip",
+							},
+						},
+					},
+				},
+			},
+			{
+				setting_id = "notification_group",
+				type = "group",
+				sub_widgets = {
+					{
+						setting_id = "show_ready_notification",
+						type = "checkbox",
+						default_value = get_default("show_ready_notification"),
+						tooltip = "show_ready_notification_tooltip",
 						sub_widgets = {
 							{
 								setting_id = "enable_notification_color_override",
 								type = "checkbox",
-								default_value = false,
+								default_value = get_default("enable_notification_color_override"),
 								tooltip = "enable_notification_color_override_tooltip",
 								sub_widgets = {
-									{
-										setting_id = "notification_text_color",
-										type = "dropdown",
-										default_value = "terminal_text_body",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_notification_color_override") ~= true
-										end,
-									},
-									{
-										setting_id = "notification_icon_color",
-										type = "dropdown",
-										default_value = "terminal_text_body",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_notification_color_override") ~= true
-										end,
-									},
-									{
-										setting_id = "notification_background_color",
-										type = "dropdown",
-										default_value = "terminal_grid_background",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_notification_color_override") ~= true
-										end,
-									},
-									{
-										setting_id = "notification_line_color",
-										type = "dropdown",
-										default_value = "terminal_corner_selected",
-										options = get_color_options(),
-										disabled = function()
-											return mod:get("enable_notification_color_override") ~= true
-										end,
-									},
+									create_color_widget("notification_text_color"),
+									create_color_widget("notification_icon_color"),
+									create_color_widget("notification_background_color"),
+									create_color_widget("notification_line_color"),
 								},
 							},
 						},
@@ -300,15 +215,23 @@ return {
 					{
 						setting_id = "font_type",
 						type = "dropdown",
-						default_value = "machine_medium",
-						options = get_font_type_options(),
+						default_value = get_default("font_type"),
+						options = get_options("font_type"),
 					},
 					{
 						setting_id = "font_size",
 						type = "numeric",
-						default_value = 30,
-						range = {20, 50},
+						default_value = get_default("font_size"),
+						range = get_range("font_size"),
 					},
+				},
+			},
+			{
+				setting_id = "position_group",
+				type = "group",
+				sub_widgets = {
+					create_offset_widget("timer_offset_x"),
+					create_offset_widget("timer_offset_y"),
 				},
 			},
 			{
@@ -318,17 +241,23 @@ return {
 					{
 						setting_id = "enable_ready_sound",
 						type = "checkbox",
-						default_value = false,
+						default_value = get_default("enable_ready_sound"),
 						tooltip = "enable_ready_sound_tooltip",
-					},
-					{
-					setting_id = "ready_sound_event",
-					type = "dropdown",
-					default_value = "wwise/events/ui/play_hud_heal_2d",
-						options = get_sound_options(),
-						disabled = function()
-							return mod:get("enable_ready_sound") ~= true
-						end,
+						sub_widgets = {
+							{
+								setting_id = "ready_sound_event",
+								type = "dropdown",
+								default_value = get_default("ready_sound_event"),
+								options = get_options("ready_sound_event"),
+							},
+							{
+								setting_id = "preview_ready_sound",
+								type = "button",
+								button_text = "preview_button",
+								button_trigger = "pressed",
+								function_name = "preview_ready_sound",
+							},
+						},
 					},
 				},
 			},
@@ -336,33 +265,10 @@ return {
 				setting_id = "system_settings_group",
 				type = "group",
 				sub_widgets = {
-					{
-						setting_id = "reset_color_settings",
-						type = "dropdown",
-						default_value = 0,
-						options = {
-							{ text = "", value = 0 },
-							{ text = "reset_color_settings", value = 1 },
-						},
-					},
-					{
-						setting_id = "reset_font_settings",
-						type = "dropdown",
-						default_value = 0,
-						options = {
-							{ text = "", value = 0 },
-							{ text = "reset_font_settings", value = 1 },
-						},
-					},
-					{
-						setting_id = "reset_sound_settings",
-						type = "dropdown",
-						default_value = 0,
-						options = {
-							{ text = "", value = 0 },
-							{ text = "reset_sound_settings", value = 1 },
-						},
-					},
+					create_reset_button("reset_color_settings"),
+					create_reset_button("reset_font_settings"),
+					create_reset_button("reset_position_settings"),
+					create_reset_button("reset_sound_settings"),
 				},
 			},
 		},

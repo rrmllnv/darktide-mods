@@ -1,83 +1,215 @@
+local mod = get_mod("StimmCountdown")
+
 local StimmCountdownCore = {}
 
-local function is_finite_cooldown_seconds_for_ui(t)
-	if type(t) ~= "number" or t ~= t then
-		return false
-	end
+local DEFAULT_ABILITY_TYPE = "pocketable_ability"
+local SYRINGE_KEYWORD = "syringe"
+local HEAL_BUFF_TEMPLATE = "syringe_heal_corruption_buff"
+local MIN_DISPLAYED_TENTHS = 1
+local MIN_DISPLAYED_SECONDS = 1
+local MAX_CACHED_FORMATTED_VALUES = 4000
 
-	if t == math.huge or t == -math.huge then
-		return false
-	end
+local REQUIRED_ABILITY_METHODS = {
+	"equipped_abilities",
+	"ability_is_equipped",
+	"ability_enabled",
+	"can_use_ability",
+	"missing_ability_resource_until_next_charge",
+	"max_ability_resource",
+	"is_ability_resource_regen_paused",
+	"should_update_ability_regen",
+	"get_ability_resource_cost_per_second",
+	"get_ability_resource_cost_per_charge",
+	"remaining_ability_charges",
+	"max_ability_charges",
+	"uses_ability_charges",
+}
 
-	return t >= 0.05
+local pocketable_profiles = {
+	{
+		id = "broker_syringe",
+		archetype_name = "broker",
+		ability_type = "pocketable_ability",
+		ability_group = "broker_syringe",
+		active_buff_template = "syringe_broker_buff",
+	},
+}
+
+local buff_entries = {
+	{ template = "syringe_broker_buff" },
+	{ template = "syringe_speed_boost_buff" },
+	{ template = "syringe_power_boost_buff" },
+	{ template = "syringe_ability_boost_buff" },
+	{ template = HEAL_BUFF_TEMPLATE },
+}
+
+local buff_entries_by_template = {}
+
+for i = 1, #buff_entries do
+	local entry = buff_entries[i]
+
+	buff_entries_by_template[entry.template] = entry
 end
 
-function StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type)
-	if not ability_extension or type(ability_type) ~= "string" then
-		return nil
+local regen_stat_names_by_ability_type = {}
+
+local function get_regen_stat_names(ability_type)
+	local stat_names = regen_stat_names_by_ability_type[ability_type]
+
+	if not stat_names then
+		stat_names = {
+			flat_regen = ability_type .. "_resource_flat_regen",
+			regen_modifier = ability_type .. "_resource_regen_modifier",
+			regen_multiplier = ability_type .. "_resource_regen_multiplier",
+		}
+		regen_stat_names_by_ability_type[ability_type] = stat_names
 	end
 
-	if type(ability_extension.equipped_abilities) ~= "function" then
-		return nil
+	return stat_names
+end
+
+for i = 1, #pocketable_profiles do
+	get_regen_stat_names(pocketable_profiles[i].ability_type or DEFAULT_ABILITY_TYPE)
+end
+
+local validated_ability_extensions = setmetatable({}, { __mode = "k" })
+local reported_missing_methods = {}
+
+local decimal_text_cache = {}
+local whole_text_cache = {}
+local cached_text_count = 0
+
+local function is_finite_number(value)
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function is_valid_cooldown_seconds(seconds)
+	return is_finite_number(seconds) and seconds > 0
+end
+
+local function store_formatted_text(cache, key, text)
+	if cached_text_count >= MAX_CACHED_FORMATTED_VALUES then
+		table.clear(decimal_text_cache)
+		table.clear(whole_text_cache)
+
+		cached_text_count = 0
 	end
 
-	if type(ability_extension.missing_ability_resource_until_next_charge) ~= "function" then
-		return nil
+	cache[key] = text
+	cached_text_count = cached_text_count + 1
+
+	return text
+end
+
+function StimmCountdownCore.format_seconds(seconds, show_decimals)
+	if not is_finite_number(seconds) then
+		return ""
 	end
 
-	if type(ability_extension.max_ability_resource) ~= "function" then
-		return nil
+	if show_decimals then
+		local tenths = math.max(MIN_DISPLAYED_TENTHS, math.round(seconds * 10))
+
+		return decimal_text_cache[tenths] or store_formatted_text(decimal_text_cache, tenths, string.format("%.1f", tenths / 10))
 	end
 
-	if type(ability_extension.is_ability_resource_regen_paused) ~= "function" then
-		return nil
+	local whole_seconds = math.max(MIN_DISPLAYED_SECONDS, math.ceil(seconds))
+
+	return whole_text_cache[whole_seconds] or store_formatted_text(whole_text_cache, whole_seconds, string.format("%.0f", whole_seconds))
+end
+
+function StimmCountdownCore.validate_ability_extension(ability_extension)
+	if not ability_extension then
+		return false
 	end
 
-	if type(ability_extension.should_update_ability_regen) ~= "function" then
-		return nil
+	local is_valid = validated_ability_extensions[ability_extension]
+
+	if is_valid ~= nil then
+		return is_valid
 	end
 
-	if type(ability_extension.get_ability_resource_cost_per_second) ~= "function" then
-		return nil
-	end
+	is_valid = true
 
-	if type(ability_extension.remaining_ability_charges) ~= "function" then
-		return nil
-	end
+	for i = 1, #REQUIRED_ABILITY_METHODS do
+		local method_name = REQUIRED_ABILITY_METHODS[i]
 
-	if type(ability_extension.uses_ability_charges) ~= "function" then
-		return nil
-	end
+		if type(ability_extension[method_name]) ~= "function" then
+			is_valid = false
 
-	local equipped_abilities = ability_extension:equipped_abilities()
-	local ability = equipped_abilities and equipped_abilities[ability_type]
+			if not reported_missing_methods[method_name] then
+				reported_missing_methods[method_name] = true
 
-	if not ability then
-		return nil
-	end
+				mod:warning("Ability extension method '%s' is missing, stimm cooldown tracking is disabled.", method_name)
+			end
 
-	if ability.only_uses_charges then
-		return nil
-	end
-
-	if ability_extension:uses_ability_charges(ability_type) then
-		local remaining_ability_charges = ability_extension:remaining_ability_charges(ability_type) or 0
-
-		if remaining_ability_charges >= 1 then
-			return nil
+			break
 		end
 	end
 
-	if not ability_extension:should_update_ability_regen(ability_type) then
-		return nil
-	end
+	validated_ability_extensions[ability_extension] = is_valid
 
-	local missing_ability_resource = ability_extension:missing_ability_resource_until_next_charge(ability_type) or 0
+	return is_valid
+end
 
-	if missing_ability_resource <= 0 then
-		return nil
-	end
+function StimmCountdownCore.create_context()
+	return {
+		player = nil,
+		player_unit = nil,
+		ability_extension = nil,
+		buff_extension = nil,
+	}
+end
 
+function StimmCountdownCore.fill_context(context, player, player_unit, ability_extension, buff_extension)
+	context.player = player
+	context.player_unit = player_unit
+	context.ability_extension = ability_extension
+	context.buff_extension = buff_extension
+
+	return context
+end
+
+function StimmCountdownCore.clear_context(context)
+	return StimmCountdownCore.fill_context(context, nil, nil, nil, nil)
+end
+
+function StimmCountdownCore.reset_result(result)
+	result.visible = false
+	result.text = ""
+	result.phase = "none"
+	result.state = "none"
+	result.has_matched_pocketable = false
+	result.has_active_buff = false
+	result.has_cooldown = false
+	result.is_ready = false
+	result.profile_id = nil
+	result.buff_template = nil
+	result.remaining_time = 0
+	result.total_time = 0
+	result.progress = 0
+	result.buff_remaining_time = 0
+	result.buff_total_time = 0
+	result.cooldown_remaining_time = 0
+	result.cooldown_total_time = 0
+	result.charges = 0
+	result.max_charges = 0
+
+	return result
+end
+
+function StimmCountdownCore.create_result()
+	return StimmCountdownCore.reset_result({})
+end
+
+function StimmCountdownCore.create_internal_result()
+	local result = StimmCountdownCore.create_result()
+
+	result.next_charge_remaining_time = 0
+
+	return result
+end
+
+local function get_ability_regen_per_second(ability_extension, buff_extension, ability, ability_type)
 	local max_ability_resource = ability_extension:max_ability_resource(ability_type) or 0
 	local base_resource_regen_per_second = 0
 	local is_ability_resource_regen_paused = ability_extension:is_ability_resource_regen_paused(ability_type)
@@ -89,276 +221,406 @@ function StimmCountdownCore.remaining_ability_cooldown(ability_extension, abilit
 		base_resource_regen_per_second = base_flat_regen_per_second + base_percent_regen_per_second
 	end
 
-	local buff_extension = ability_extension._buff_extension
-	local stat_buffs = nil
-
-	if buff_extension and type(buff_extension.stat_buffs) == "function" then
-		stat_buffs = buff_extension:stat_buffs()
-	end
-
+	local stat_buffs = buff_extension and buff_extension:stat_buffs()
 	local ability_resource_flat_regen_stat_buff = 0
 	local ability_resource_regen_modifier_stat_buff = 1
 	local ability_resource_regen_multiplier_stat_buff = 1
 
 	if stat_buffs then
-		ability_resource_flat_regen_stat_buff = stat_buffs[ability_type .. "_resource_flat_regen"] or 0
-		ability_resource_regen_modifier_stat_buff = stat_buffs[ability_type .. "_resource_regen_modifier"] or 1
-		ability_resource_regen_multiplier_stat_buff = stat_buffs[ability_type .. "_resource_regen_multiplier"] or 1
+		local stat_names = get_regen_stat_names(ability_type)
+
+		ability_resource_flat_regen_stat_buff = stat_buffs[stat_names.flat_regen] or 0
+		ability_resource_regen_modifier_stat_buff = stat_buffs[stat_names.regen_modifier] or 1
+		ability_resource_regen_multiplier_stat_buff = stat_buffs[stat_names.regen_multiplier] or 1
 	end
 
 	local resource_regen_per_second = (base_resource_regen_per_second + ability_resource_flat_regen_stat_buff) * ability_resource_regen_modifier_stat_buff * ability_resource_regen_multiplier_stat_buff
 	local resource_cost_per_second = ability_extension:get_ability_resource_cost_per_second(ability_type) or 0
-	local resource_amount_to_regen_per_second = resource_regen_per_second - resource_cost_per_second
 
-	if resource_amount_to_regen_per_second <= 0 then
-		return nil
-	end
-
-	return missing_ability_resource / resource_amount_to_regen_per_second
+	return resource_regen_per_second - resource_cost_per_second
 end
 
-function StimmCountdownCore.get_buff_remaining_time(buff_extension, buff_template_name)
-	if not buff_extension then
-		return 0
+-- Returns remaining seconds until the next charge and seconds needed to restore one full charge.
+local function calculate_charge_regen_time(ability_extension, buff_extension, ability, ability_type)
+	if ability.only_uses_charges then
+		return nil, nil
 	end
 
-	local buffs_by_index = buff_extension._buffs_by_index
-
-	if not buffs_by_index then
-		return 0
+	if not ability_extension:should_update_ability_regen(ability_type) then
+		return nil, nil
 	end
 
-	local timer = 0
+	local missing_ability_resource = ability_extension:missing_ability_resource_until_next_charge(ability_type) or 0
 
-	for _, buff in pairs(buffs_by_index) do
-		if buff then
-			local template = buff:template()
+	if missing_ability_resource <= 0 then
+		return nil, nil
+	end
 
-			if template and template.name == buff_template_name then
-				local remaining = buff:duration_progress() or 1
-				local duration = buff:duration() or 15
+	local resource_amount_to_regen_per_second = get_ability_regen_per_second(ability_extension, buff_extension, ability, ability_type)
 
-				timer = math.max(timer, duration * remaining)
-			end
+	if resource_amount_to_regen_per_second <= 0 then
+		return nil, nil
+	end
+
+	local remaining_time = missing_ability_resource / resource_amount_to_regen_per_second
+
+	if not is_valid_cooldown_seconds(remaining_time) then
+		return nil, nil
+	end
+
+	local resource_cost_per_charge = ability_extension:get_ability_resource_cost_per_charge(ability_type) or 0
+	local total_time = resource_cost_per_charge / resource_amount_to_regen_per_second
+
+	if not is_valid_cooldown_seconds(total_time) then
+		total_time = 0
+	end
+
+	return remaining_time, total_time
+end
+
+function StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type, buff_extension)
+	if type(ability_type) ~= "string" or not StimmCountdownCore.validate_ability_extension(ability_extension) then
+		return nil, nil
+	end
+
+	local ability = ability_extension:ability_is_equipped(ability_type)
+
+	if not ability or ability.only_uses_charges then
+		return nil, nil
+	end
+
+	if ability_extension:uses_ability_charges(ability_type) then
+		local remaining_ability_charges = ability_extension:remaining_ability_charges(ability_type) or 0
+
+		if remaining_ability_charges >= 1 then
+			return nil, nil
 		end
 	end
 
-	return timer
+	return calculate_charge_regen_time(ability_extension, buff_extension, ability, ability_type)
 end
 
-local function empty_timer_result()
-	return {
-		visible = false,
-		text = "",
-		phase = "none",
-		has_matched_pocketable = false,
-		has_active_buff = false,
-		has_cooldown = false,
-		is_ready = false,
-		profile_id = nil,
-	}
-end
+function StimmCountdownCore.find_profile(context)
+	local player = context.player
+	local ability_extension = context.ability_extension
 
-function StimmCountdownCore.compute_pocketable_stimm_timer_state(player_unit, settings, profiles)
-	local result = empty_timer_result()
-
-	if not player_unit then
-		return result
-	end
-
-	if type(profiles) ~= "table" then
-		return result
-	end
-
-	local player = Managers.player and Managers.player:local_player(1)
-
-	if not player or not player:unit_is_alive() then
-		return result
-	end
-
-	if player.player_unit ~= player_unit then
-		return result
-	end
-
-	local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
-
-	if not buff_extension then
-		return result
-	end
-
-	local ability_extension = ScriptUnit.has_extension(player_unit, "ability_system")
-
-	if not ability_extension then
-		return result
+	if not player or not StimmCountdownCore.validate_ability_extension(ability_extension) then
+		return nil
 	end
 
 	local equipped_abilities = ability_extension:equipped_abilities()
-	local player_archetype = player:archetype_name()
-	local matched_profile = nil
 
-	for _, profile in ipairs(profiles) do
-		if type(profile) == "table" and type(profile.archetype_name) == "string" and type(profile.ability_group) == "string" and type(profile.active_buff_template) == "string" then
-			if player_archetype == profile.archetype_name then
-				local ability_type = type(profile.ability_type) == "string" and profile.ability_type or "pocketable_ability"
-				local pocketable_ability = equipped_abilities and equipped_abilities[ability_type]
-				local group_ok = pocketable_ability and pocketable_ability.ability_group == profile.ability_group
+	if not equipped_abilities then
+		return nil
+	end
 
-				if group_ok then
-					matched_profile = profile
+	for i = 1, #pocketable_profiles do
+		local profile = pocketable_profiles[i]
+		local ability = equipped_abilities[profile.ability_type or DEFAULT_ABILITY_TYPE]
 
-					break
+		if ability and ability.ability_group == profile.ability_group and player:archetype_name() == profile.archetype_name then
+			return profile
+		end
+	end
+
+	return nil
+end
+
+local function should_scan_buffs(buff_extension, ability_extension, ability_type)
+	if buff_extension:has_keyword(SYRINGE_KEYWORD) then
+		return true
+	end
+
+	-- Keywords may lag one fixed tick behind a newly added buff.
+	return ability_type ~= nil and ability_extension:is_ability_resource_regen_paused(ability_type) or false
+end
+
+local function get_buff_times(buff)
+	local duration = buff:duration()
+
+	if not is_finite_number(duration) or duration <= 0 then
+		return nil, nil
+	end
+
+	local remaining_time = duration * (buff:duration_progress() or 1)
+
+	return math.max(remaining_time, 0), duration
+end
+
+-- On clients an expired buff stays in the list until the server confirms its removal.
+local function get_other_buff_times(buff)
+	if buff:finished() then
+		return nil, nil
+	end
+
+	return get_buff_times(buff)
+end
+
+local function get_excluded_template(settings)
+	if settings and settings.show_heal_stimm == false then
+		return HEAL_BUFF_TEMPLATE
+	end
+
+	return nil
+end
+
+-- Single pass over active buffs. Collects the profile buff and the longest lasting other stimm buff.
+local function scan_buffs(context, profile_template, include_other_buffs, excluded_template)
+	local buffs = context.buff_extension:buffs()
+	local profile_remaining, profile_total
+	local other_template, other_remaining, other_total
+	local player_archetype
+
+	if not buffs then
+		return nil, nil, nil, nil, nil
+	end
+
+	for i = 1, #buffs do
+		local buff = buffs[i]
+		local template_name = buff and buff:template_name()
+		local entry = template_name and buff_entries_by_template[template_name]
+
+		if entry then
+			if template_name == profile_template then
+				local remaining_time, total_time = get_buff_times(buff)
+
+				if remaining_time and (not profile_remaining or remaining_time > profile_remaining) then
+					profile_remaining = remaining_time
+					profile_total = total_time
+				end
+			elseif include_other_buffs and template_name ~= excluded_template then
+				local archetype_matches = true
+
+				if entry.archetype_name then
+					player_archetype = player_archetype or context.player:archetype_name()
+					archetype_matches = entry.archetype_name == player_archetype
+				end
+
+				if archetype_matches then
+					local remaining_time, total_time = get_other_buff_times(buff)
+
+					if remaining_time and (not other_remaining or remaining_time > other_remaining) then
+						other_template = template_name
+						other_remaining = remaining_time
+						other_total = total_time
+					end
 				end
 			end
 		end
 	end
 
-	if not matched_profile then
-		return result
-	end
+	return profile_remaining, profile_total, other_template, other_remaining, other_total
+end
+
+local function set_active_buff(result, template_name, remaining_time, total_time)
+	result.has_active_buff = true
+	result.buff_template = template_name
+	result.buff_remaining_time = remaining_time
+	result.buff_total_time = total_time
+end
+
+local function show_timer(result, phase, remaining_time, total_time, show_decimals)
+	result.visible = true
+	result.phase = phase
+	result.text = StimmCountdownCore.format_seconds(remaining_time, show_decimals)
+	result.remaining_time = remaining_time
+	result.total_time = total_time
+	result.progress = total_time > 0 and math.clamp01(remaining_time / total_time) or 0
+end
+
+local function fill_profile_state(result, context, profile, has_profile_buff, profile_buff_remaining, profile_buff_total, include_next_charge)
+	local ability_extension = context.ability_extension
+	local buff_extension = context.buff_extension
+	local ability_type = profile.ability_type or DEFAULT_ABILITY_TYPE
+	local ability = ability_extension:ability_is_equipped(ability_type)
+	local is_enabled = not not ability_extension:ability_enabled(ability_type)
+	local can_use = is_enabled and not not ability_extension:can_use_ability(ability_type)
+	local has_cooldown = is_enabled and not can_use
+	local charges = ability_extension:remaining_ability_charges(ability_type) or 0
+	local max_charges = ability_extension:max_ability_charges(ability_type) or 0
 
 	result.has_matched_pocketable = true
-	result.profile_id = matched_profile.id or matched_profile.ability_group
-
-	local ability_type = type(matched_profile.ability_type) == "string" and matched_profile.ability_type or "pocketable_ability"
-	local raw_remaining_cooldown = StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type)
-	local remaining_cooldown = is_finite_cooldown_seconds_for_ui(raw_remaining_cooldown) and raw_remaining_cooldown or nil
-	local has_cooldown = remaining_cooldown ~= nil
-
+	result.profile_id = profile.id
 	result.has_cooldown = has_cooldown
+	result.charges = charges
+	result.max_charges = max_charges
 
-	local remaining_buff_time = StimmCountdownCore.get_buff_remaining_time(buff_extension, matched_profile.active_buff_template)
-	local has_active_buff = remaining_buff_time and remaining_buff_time >= 0.05
+	if has_profile_buff then
+		set_active_buff(result, profile.active_buff_template, profile_buff_remaining, profile_buff_total)
 
-	result.has_active_buff = not not has_active_buff
+		result.state = "active"
+	elseif not is_enabled then
+		result.state = "unavailable"
+	elseif can_use then
+		result.state = "ready"
+	else
+		result.state = "cooldown"
+	end
 
-	local is_ready = result.has_matched_pocketable and not has_active_buff and not has_cooldown
+	result.is_ready = result.state == "ready"
 
-	result.is_ready = not not is_ready
+	if has_cooldown then
+		local remaining_time, total_time = StimmCountdownCore.remaining_ability_cooldown(ability_extension, ability_type, buff_extension)
 
+		if remaining_time then
+			result.cooldown_remaining_time = remaining_time
+			result.cooldown_total_time = total_time
+		end
+	end
+
+	if include_next_charge and is_enabled and charges >= 1 and charges < max_charges then
+		result.next_charge_remaining_time = calculate_charge_regen_time(ability_extension, buff_extension, ability, ability_type) or 0
+	end
+end
+
+local function select_timer(result, settings)
 	local show_decimals = not settings or settings.show_decimals ~= false
 	local show_active = not settings or settings.show_active ~= false
 	local show_cooldown = not settings or settings.show_cooldown ~= false
 
-	if show_active and has_active_buff then
-		if show_decimals then
-			result.text = string.format("%.1f", remaining_buff_time)
-		else
-			result.text = string.format("%.0f", math.ceil(remaining_buff_time))
-		end
-
-		result.visible = true
-		result.phase = "active"
-	elseif is_ready then
-		result.visible = false
-		result.phase = "none"
-	elseif show_cooldown and has_cooldown and remaining_cooldown then
-		if show_decimals then
-			result.text = string.format("%.1f", remaining_cooldown)
-		else
-			result.text = string.format("%.0f", math.ceil(remaining_cooldown))
-		end
-
-		result.visible = true
-		result.phase = "cooldown"
+	if show_active and result.has_active_buff then
+		show_timer(result, "active", result.buff_remaining_time, result.buff_total_time, show_decimals)
+	elseif show_cooldown and result.has_cooldown and result.cooldown_remaining_time > 0 then
+		show_timer(result, "cooldown", result.cooldown_remaining_time, result.cooldown_total_time, show_decimals)
 	end
 
 	return result
 end
 
-function StimmCountdownCore.compute_timer_display_for_consuming_mods(player_unit, settings, pocketable_profiles, buff_entries)
-	local player = Managers.player and Managers.player:local_player(1)
+local function is_valid_context(context)
+	return context ~= nil and context.player ~= nil and context.player_unit ~= nil and context.buff_extension ~= nil
+end
 
-	if not player_unit or not player or not player:unit_is_alive() or player.player_unit ~= player_unit then
-		return empty_timer_result()
+function StimmCountdownCore.compute_pocketable_stimm_timer_state(context, settings, result)
+	result = result and StimmCountdownCore.reset_result(result) or StimmCountdownCore.create_internal_result()
+	result.next_charge_remaining_time = 0
+
+	if not is_valid_context(context) then
+		return result
 	end
 
-	local buff_extension = ScriptUnit.has_extension(player_unit, "buff_system")
+	local profile = StimmCountdownCore.find_profile(context)
 
-	if not buff_extension then
-		return empty_timer_result()
+	if not profile then
+		return result
 	end
 
-	local ability_extension = ScriptUnit.has_extension(player_unit, "ability_system")
+	local ability_type = profile.ability_type or DEFAULT_ABILITY_TYPE
+	local profile_remaining, profile_total
 
-	if not ability_extension then
-		return empty_timer_result()
+	if should_scan_buffs(context.buff_extension, context.ability_extension, ability_type) then
+		profile_remaining, profile_total = scan_buffs(context, profile.active_buff_template, false, nil)
 	end
 
-	local show_decimals = not settings or settings.show_decimals ~= false
-	local show_active = not settings or settings.show_active ~= false
-	local show_cooldown = not settings or settings.show_cooldown ~= false
-	local player_archetype = player:archetype_name()
+	fill_profile_state(result, context, profile, profile_remaining ~= nil, profile_remaining, profile_total, true)
 
-	local function format_seconds(seconds)
-		if show_decimals then
-			return string.format("%.1f", seconds)
-		end
+	return select_timer(result, settings)
+end
 
-		return string.format("%.0f", math.ceil(seconds))
+function StimmCountdownCore.compute_timer_display_for_consuming_mods(context, settings, result)
+	result = result and StimmCountdownCore.reset_result(result) or StimmCountdownCore.create_result()
+
+	if not is_valid_context(context) or not context.ability_extension then
+		return result
 	end
 
-	if player_archetype == "broker" and show_cooldown then
-		local raw_cd = StimmCountdownCore.remaining_ability_cooldown(ability_extension, "pocketable_ability")
-		local remaining_cooldown = is_finite_cooldown_seconds_for_ui(raw_cd) and raw_cd or nil
+	local profile = StimmCountdownCore.find_profile(context)
+	local ability_type = profile and (profile.ability_type or DEFAULT_ABILITY_TYPE) or nil
+	local profile_template = profile and profile.active_buff_template or nil
+	local profile_remaining, profile_total, other_template, other_remaining, other_total
 
-		if remaining_cooldown then
-			local r = empty_timer_result()
-
-			r.has_matched_pocketable = true
-			r.profile_id = "broker_pocketable_cooldown"
-			r.has_cooldown = true
-			r.has_active_buff = false
-			r.is_ready = false
-			r.text = format_seconds(remaining_cooldown)
-			r.visible = true
-			r.phase = "cooldown"
-
-			return r
-		end
+	if should_scan_buffs(context.buff_extension, context.ability_extension, ability_type) then
+		profile_remaining, profile_total, other_template, other_remaining, other_total = scan_buffs(context, profile_template, true, get_excluded_template(settings))
 	end
 
-	local pocket_result = StimmCountdownCore.compute_pocketable_stimm_timer_state(player_unit, settings, pocketable_profiles)
-
-	if pocket_result.visible and pocket_result.text ~= "" then
-		return pocket_result
+	if profile then
+		fill_profile_state(result, context, profile, profile_remaining ~= nil, profile_remaining, profile_total, false)
+	elseif other_template then
+		result.state = "active"
 	end
 
-	if show_active and type(buff_entries) == "table" then
-		local best_time = 0
-		local best_template = nil
+	if other_template and not result.has_active_buff then
+		set_active_buff(result, other_template, other_remaining, other_total)
+	end
 
-		for _, entry in ipairs(buff_entries) do
-			if type(entry) == "table" and type(entry.template) == "string" then
-				local arch_ok = not entry.archetype_name or entry.archetype_name == player_archetype
+	return select_timer(result, settings)
+end
 
-				if arch_ok then
-					local t = StimmCountdownCore.get_buff_remaining_time(buff_extension, entry.template)
+-- Fills `output` with active stimm buffs that are not shown by the ability profile slot.
+-- Entries of `output` are reused between calls. Returns the number of filled entries.
+function StimmCountdownCore.collect_pickup_buffs(context, output, max_count, settings)
+	if not is_valid_context(context) then
+		return 0
+	end
 
-					if t >= 0.05 and t > best_time then
-						best_time = t
-						best_template = entry.template
+	local buff_extension = context.buff_extension
+
+	if not should_scan_buffs(buff_extension, nil, nil) then
+		return 0
+	end
+
+	local buffs = buff_extension:buffs()
+
+	if not buffs then
+		return 0
+	end
+
+	local profile = StimmCountdownCore.find_profile(context)
+	local profile_template = profile and profile.active_buff_template or nil
+	local excluded_template = get_excluded_template(settings)
+	local count = 0
+
+	for i = 1, #buffs do
+		local buff = buffs[i]
+		local template_name = buff and buff:template_name()
+
+		if template_name and buff_entries_by_template[template_name] and template_name ~= profile_template and template_name ~= excluded_template then
+			local remaining_time, total_time = get_other_buff_times(buff)
+
+			if remaining_time then
+				local collected = nil
+
+				for j = 1, count do
+					if output[j].template == template_name then
+						collected = output[j]
+
+						break
 					end
+				end
+
+				if collected then
+					if remaining_time > collected.remaining_time then
+						collected.remaining_time = remaining_time
+						collected.total_time = total_time
+					end
+				elseif count < max_count then
+					count = count + 1
+					collected = output[count]
+
+					if not collected then
+						collected = {}
+						output[count] = collected
+					end
+
+					collected.template = template_name
+					collected.remaining_time = remaining_time
+					collected.total_time = total_time
 				end
 			end
 		end
-
-		if best_time > 0 and best_template then
-			local r = empty_timer_result()
-
-			r.has_matched_pocketable = true
-			r.profile_id = best_template
-			r.has_active_buff = true
-			r.has_cooldown = false
-			r.is_ready = false
-			r.text = format_seconds(best_time)
-			r.visible = true
-			r.phase = "active"
-
-			return r
-		end
 	end
 
-	return empty_timer_result()
+	return count
 end
+
+function StimmCountdownCore.copy_profiles()
+	return table.clone(pocketable_profiles)
+end
+
+function StimmCountdownCore.copy_buff_entries()
+	return table.clone(buff_entries)
+end
+
+StimmCountdownCore.default_ability_type = DEFAULT_ABILITY_TYPE
 
 return StimmCountdownCore

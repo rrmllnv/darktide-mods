@@ -215,6 +215,16 @@ local function wrapped_angle_delta(prev_rad, curr_rad)
 	return (curr_rad - prev_rad + math.pi) % (math.pi * 2) - math.pi
 end
 
+local function format_stimm_timer_seconds_as_whole_seconds(seconds)
+	local whole = math.ceil(seconds)
+
+	if whole < 0 then
+		return string.format("%.0f", whole)
+	end
+
+	return string.format("%02d", whole)
+end
+
 local function format_stimm_timer_text_as_whole_seconds(text)
 	if type(text) ~= "string" or text == "" then
 		return text
@@ -226,13 +236,17 @@ local function format_stimm_timer_text_as_whole_seconds(text)
 		return text
 	end
 
-	local whole = math.ceil(n)
+	return format_stimm_timer_seconds_as_whole_seconds(n)
+end
 
-	if whole < 0 then
-		return string.format("%.0f", whole)
+local function format_stimm_timer_display_as_whole_seconds(display)
+	local remaining_time = display.remaining_time
+
+	if type(remaining_time) == "number" and remaining_time == remaining_time and remaining_time ~= math.huge and remaining_time ~= -math.huge then
+		return format_stimm_timer_seconds_as_whole_seconds(remaining_time)
 	end
 
-	return string.format("%02d", whole)
+	return format_stimm_timer_text_as_whole_seconds(display.text)
 end
 
 local function split_lead_zero(raw_display)
@@ -649,7 +663,7 @@ local function get_stimm_countdown_display_for_player_unit(player_unit)
 	return nil
 end
 
-local function apply_right_slot_icon_color(widget, widget_name, entry, opacity, s_cfg, player_unit)
+local function apply_right_slot_icon_color(widget, widget_name, entry, opacity, s_cfg, player_unit, stimm_cd)
 	local icon_style = widget and widget.style and widget.style.icon
 
 	if not icon_style or not icon_style.color then
@@ -661,7 +675,6 @@ local function apply_right_slot_icon_color(widget, widget_name, entry, opacity, 
 	if widget_name == "slot_stimm" then
 		local is_pocket_small = entry and entry.slot_id == "slot_pocketable_small"
 		local has_stimm = is_pocket_small and entry.has_equipment
-		local stimm_cd = get_stimm_countdown_display_for_player_unit(player_unit)
 
 		if not has_stimm and not stimm_cd then
 			apply_tinted_icon_color_from_palette(c, UIHudSettings.color_tint_main_1, opacity, true)
@@ -1409,21 +1422,20 @@ HudElementDivisionHUD._update_right_slot_grid = function(self, player_unit, widg
 				self:_apply_slot_icon_material(widget, entry)
 			end
 
-			apply_right_slot_icon_color(widget, name, entry, opacity, mod._settings, player_unit)
+			local stimm_cd_for_colors = name == "slot_stimm" and get_stimm_countdown_display_for_player_unit(player_unit) or nil
+
+			apply_right_slot_icon_color(widget, name, entry, opacity, mod._settings, player_unit, stimm_cd_for_colors)
 
 			if widget.style.text then
 				local raw_display
-				local stimm_cd_for_colors
 
 				if name == "slot_weapon_wielded" then
 					raw_display = self:_wielded_weapon_counter_text(extensions, entry)
 					widget.content.text = raw_display or ""
 				else
 					if name == "slot_stimm" then
-						stimm_cd_for_colors = get_stimm_countdown_display_for_player_unit(player_unit)
-
 						if stimm_cd_for_colors then
-							raw_display = format_stimm_timer_text_as_whole_seconds(stimm_cd_for_colors.text)
+							raw_display = format_stimm_timer_display_as_whole_seconds(stimm_cd_for_colors)
 						else
 							raw_display = self:_slot_numeric_text(slot_id, entry, player_unit)
 						end
