@@ -1,604 +1,101 @@
 local mod = get_mod("HolyLight")
+local dmf = get_mod("DMF")
 
-local HOLY_LIGHT_VFX = "content/fx/particles/player_buffs/buff_preacher_holy_light"
-local ROOT_NODE_INDEX = 1
-local DEFAULT_HEIGHT = 0.1
+local MODULES_PATH = "HolyLight/scripts/mods/HolyLight/"
 
-local tracked_effects_by_unit = {}
-local tracked_pickups_by_unit = {}
-local tracked_deployables_by_unit = {}
-
-local function is_alive_unit(unit)
-	return type(unit) == "userdata" and Unit and Unit.alive and Unit.alive(unit)
+local function load_module(module_name)
+	return mod:io_dofile(MODULES_PATH .. module_name)
 end
 
-local STIMM_PICKUP_TYPES = {
-	syringe_ability_boost_pocketable = true,
-	syringe_broker_pocketable = true,
-	syringe_corruption_pocketable = true,
-	syringe_power_boost_pocketable = true,
-	syringe_speed_boost_pocketable = true,
-}
+local HolyLightCategories = mod._holy_light_categories or load_module("HolyLight_categories")
 
-local AMMO_PICKUP_TYPES = {
-	small_clip = true,
-	large_clip = true,
-}
+mod._holy_light_categories = HolyLightCategories
 
-local GRENADE_PICKUP_TYPES = {
-	small_grenade = true,
-}
+local HolyLightSettings = mod._holy_light_settings or load_module("HolyLight_settings")
+local HolyLightCore = load_module("HolyLight_core")
 
-local AMMO_CRATE_PICKUP_TYPES = {
-	ammo_cache_pocketable = true,
-	ammo_cache_deployable = true,
-	large_ammunition_crate = true,
-}
+mod._holy_light_settings = HolyLightSettings
 
-local MEDICAL_CRATE_PICKUP_TYPES = {
-	medical_crate_pocketable = true,
-	medical_crate_deployable = true,
-}
+HolyLightSettings.refresh_settings()
+HolyLightCore.init(HolyLightSettings, HolyLightCategories)
 
-local PLASTEEL_PICKUP_TYPES = {
-	small_metal = true,
-	large_metal = true,
-}
+local MOD_NAME = mod:get_name()
+local KEYBIND_HOOKS = { "check_keybinds", "mod_state_changed" }
 
-local DIAMANTINE_PICKUP_TYPES = {
-	small_platinum = true,
-	large_platinum = true,
-}
+local checking_keybinds = false
 
-local GRIMOIRE_PICKUP_TYPES = {
-	grimoire = true,
-	grimoire_pocketable = true,
-}
-
-local SCRIPTURE_PICKUP_TYPES = {
-	tome = true,
-	tome_pocketable = true,
-	scripture_pocketable = true,
-}
-
-local EXPEDITION_SALVAGE_PICKUP_TYPES = {
-	expedition_currency_small_tier_1 = true,
-	expedition_currency_small_tier_2 = true,
-}
-
-local EXPEDITION_TECH_REMNANTS_PICKUP_TYPES = {
-	expedition_loot_small_tier_1 = true,
-	expedition_loot_small_tier_2 = true,
-	expedition_loot_small_tier_3 = true,
-	expedition_loot_player_drop = true,
-	expedition_loot_crate_tier_1 = true,
-	expedition_loot_crate_tier_2 = true,
-	expedition_loot_crate_tier_3 = true,
-}
-
-local EXPEDITION_RELIQUARY_PICKUP_TYPES = {
-	expedition_loot_heavy_tier_1 = true,
-	expedition_loot_heavy_tier_2 = true,
-	expedition_loot_heavy_tier_3 = true,
-}
-
-local EXPEDITION_STRIKE_PICKUP_TYPES = {
-	expedition_grenade_airstrike_pocketable = true,
-	expedition_grenade_artillery_strike_pocketable = true,
-	expedition_grenade_big_pocketable = true,
-	expedition_grenade_valkyrie_hover_pocketable = true,
-}
-
-local EXPEDITION_MINE_PICKUP_TYPES = {
-	motion_detection_mine_fire_pocketable = true,
-	motion_detection_mine_shock_pocketable = true,
-	motion_detection_mine_explosive_pocketable = true,
-}
-
-local EXPEDITION_LUGGABLE_PICKUP_TYPES = {
-	expedition_explosive_luggable_01 = true,
-}
-
-local EVENT_SKULL_PICKUP_TYPES = {
-	skulls_01_pickup = true,
-}
-
-local EXPEDITION_GAME_MODE_NAME = "expedition"
-local MORTIS_GAME_MODE_NAME = "survival"
-local MISSION_SERVER_HOST_TYPE = "mission_server"
-
-local PSYKHANIUM_MISSION_NAMES = {
-	tg_shooting_range = true,
-}
-
-local PSYKHANIUM_GAME_MODE_NAMES = {
-	shooting_range = true,
-}
-
-local function safe_game_mode_name()
-	local game_mode_manager = Managers.state and Managers.state.game_mode
-
-	if not game_mode_manager or not game_mode_manager.game_mode_name then
-		return nil
-	end
-
-	local ok, game_mode_name = pcall(game_mode_manager.game_mode_name, game_mode_manager)
-
-	return ok and game_mode_name or nil
+local function refresh_all_settings()
+	HolyLightSettings.refresh_settings()
+	HolyLightCore.request_sync()
 end
 
-local function safe_mission_name()
-	local mission_manager = Managers.state and Managers.state.mission
-
-	if not mission_manager or not mission_manager.mission_name then
-		return nil
-	end
-
-	local ok, mission_name = pcall(mission_manager.mission_name, mission_manager)
-
-	return ok and mission_name or nil
+local function can_toggle_glow()
+	return HolyLightCore.is_gameplay_running() and not Managers.ui:using_input()
 end
 
-local function is_psykhanium()
-	local game_mode_name = safe_game_mode_name()
+-- The hotkey switches the same state as the built-in mod toggle, so it keeps working while the mod is off.
+-- Only changes coming from the hotkey are filtered and announced.
+mod:hook(dmf, "check_keybinds", function(func)
+	checking_keybinds = true
 
-	if game_mode_name and PSYKHANIUM_GAME_MODE_NAMES[game_mode_name] then
-		return true
+	func()
+
+	checking_keybinds = false
+end)
+
+mod:hook(dmf, "mod_state_changed", function(func, mod_name, is_enabled)
+	if not checking_keybinds or mod_name ~= MOD_NAME then
+		return func(mod_name, is_enabled)
 	end
 
-	local mission_name = safe_mission_name()
-
-	if mission_name and PSYKHANIUM_MISSION_NAMES[mission_name] then
-		return true
-	end
-
-	return false
-end
-
-local function is_in_mission_server()
-	local multiplayer_session = Managers.multiplayer_session
-
-	if not multiplayer_session or not multiplayer_session.host_type then
-		return false
-	end
-
-	local ok, host_type = pcall(multiplayer_session.host_type, multiplayer_session)
-
-	return ok and host_type == MISSION_SERVER_HOST_TYPE
-end
-
-local function get_mechanism_data()
-	local mechanism = Managers.mechanism and Managers.mechanism:current_mechanism()
-
-	if not mechanism or not mechanism.mechanism_data then
-		return nil
-	end
-
-	local ok, mechanism_data = pcall(mechanism.mechanism_data, mechanism)
-
-	return ok and mechanism_data or nil
-end
-
-local function is_mortis_trials()
-	return safe_game_mode_name() == MORTIS_GAME_MODE_NAME
-end
-
-local function is_expedition()
-	return safe_game_mode_name() == EXPEDITION_GAME_MODE_NAME
-end
-
-local function is_havoc_mission()
-	if not is_in_mission_server() then
-		return false
-	end
-
-	local mechanism_data = get_mechanism_data()
-
-	return mechanism_data and mechanism_data.havoc_data ~= nil
-end
-
-local function is_standard_mission()
-	if not is_in_mission_server() then
-		return false
-	end
-
-	local mechanism_data = get_mechanism_data()
-
-	if not mechanism_data then
-		return false
-	end
-
-	return mechanism_data.havoc_data == nil
-end
-
-local function is_expedition_safe_zone()
-	local game_mode_manager = Managers.state and Managers.state.game_mode
-
-	if not game_mode_manager or not game_mode_manager.game_mode_name then
-		return false
-	end
-
-	local ok_name, game_mode_name = pcall(game_mode_manager.game_mode_name, game_mode_manager)
-
-	if not ok_name or game_mode_name ~= EXPEDITION_GAME_MODE_NAME then
-		return false
-	end
-
-	local game_mode = game_mode_manager.game_mode and game_mode_manager:game_mode()
-
-	if not game_mode or not game_mode.in_safe_zone then
-		return false
-	end
-
-	local ok_safe_zone, in_safe_zone = pcall(game_mode.in_safe_zone, game_mode)
-
-	return ok_safe_zone and in_safe_zone == true
-end
-
-local function effects_allowed_in_current_zone()
-	if is_psykhanium() then
-		return mod:get("show_in_psykhanium") ~= false
-	end
-
-	if is_mortis_trials() then
-		return mod:get("show_in_mortis_trials") ~= false
-	end
-
-	if is_expedition() then
-		if mod:get("show_in_expeditions") == false then
-			return false
-		end
-
-		if is_expedition_safe_zone() then
-			return mod:get("show_in_expedition_safe_zone") ~= false
-		end
-
-		return true
-	end
-
-	if is_havoc_mission() then
-		return mod:get("show_in_havoc_missions") ~= false
-	end
-
-	if is_standard_mission() then
-		return mod:get("show_in_missions") ~= false
-	end
-
-	return true
-end
-
-local function mod_enabled()
-	return mod:get("enable_mod") ~= false and effects_allowed_in_current_zone()
-end
-
-local function pickup_type_enabled(pickup_type)
-	if not pickup_type then
-		return false
-	end
-
-	if EXPEDITION_SALVAGE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_salvage") ~= false
-	end
-
-	if EXPEDITION_TECH_REMNANTS_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_tech_remnants") ~= false
-	end
-
-	if EXPEDITION_RELIQUARY_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_reliquaries") ~= false
-	end
-
-	if EXPEDITION_STRIKE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_strikes") ~= false
-	end
-
-	if EXPEDITION_MINE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_mines") ~= false
-	end
-
-	if EXPEDITION_LUGGABLE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_expedition_luggables") ~= false
-	end
-
-	if STIMM_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_stimms") ~= false
-	end
-
-	if AMMO_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_ammo_pickups") ~= false
-	end
-
-	if GRENADE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_grenade_pickups") ~= false
-	end
-
-	if AMMO_CRATE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_ammo_crates") ~= false
-	end
-
-	if MEDICAL_CRATE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_medical_crates") ~= false
-	end
-
-	if PLASTEEL_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_plasteel_pickups") ~= false
-	end
-
-	if DIAMANTINE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_diamantine_pickups") ~= false
-	end
-
-	if GRIMOIRE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_grimoires") ~= false
-	end
-
-	if SCRIPTURE_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_scriptures") ~= false
-	end
-
-	if EVENT_SKULL_PICKUP_TYPES[pickup_type] then
-		return mod:get("enable_event_skulls") ~= false
-	end
-
-	return false
-end
-
-local function effect_height()
-	local height = mod:get("effect_height")
-
-	if type(height) ~= "number" then
-		return DEFAULT_HEIGHT
-	end
-
-	return height
-end
-
-local function pickup_type_from_unit(unit)
-	if not is_alive_unit(unit) or not Unit.has_data(unit, "pickup_type") then
-		return nil
-	end
-
-	return Unit.get_data(unit, "pickup_type")
-end
-
-local function pickup_type_from_marker_data(marker)
-	if not marker then
-		return nil
-	end
-
-	local success, pickup_type = pcall(function()
-		local data = marker.data
-
-		return data and data.type or nil
-	end)
-
-	if not success then
-		return nil
-	end
-
-	return pickup_type
-end
-
-local function stop_effect_for_unit(unit)
-	local effect_data = tracked_effects_by_unit[unit]
-
-	if not effect_data then
+	if not can_toggle_glow() then
 		return
 	end
 
-	local world = effect_data.world
-	local effect_id = effect_data.effect_id
+	func(mod_name, is_enabled)
 
-	if world and effect_id then
-		World.stop_spawning_particles(world, effect_id)
-	end
+	local message_key = is_enabled and "glow_enabled_message" or "glow_disabled_message"
 
-	tracked_effects_by_unit[unit] = nil
+	mod:notify("%s", mod:localize(message_key))
+end)
+
+mod.on_enabled = function(initial_call)
+	refresh_all_settings()
 end
 
-local function stop_all_effects()
-	for unit, _ in pairs(tracked_effects_by_unit) do
-		stop_effect_for_unit(unit)
+mod.on_disabled = function(initial_call)
+	-- These hooks must stay active, otherwise the hotkey would bypass its checks while the mod is off.
+	for i = 1, #KEYBIND_HOOKS do
+		mod:hook_enable(dmf, KEYBIND_HOOKS[i])
 	end
 
-	table.clear(tracked_pickups_by_unit)
-	table.clear(tracked_deployables_by_unit)
-end
-
-local function spawn_effect_for_unit(unit, pickup_type)
-	if not is_alive_unit(unit) or tracked_effects_by_unit[unit] then
-		return
-	end
-
-	if not pickup_type_enabled(pickup_type) then
-		return
-	end
-
-	local world = Unit.world(unit)
-
-	if not world then
-		return
-	end
-
-	local node_index = ROOT_NODE_INDEX
-
-	local node_position = Unit.world_position(unit, node_index)
-	local translation_offset = Vector3(0, 0, effect_height())
-	local effect_id =
-		World.create_particles(world, HOLY_LIGHT_VFX, node_position + translation_offset, Quaternion.identity())
-
-	if not effect_id then
-		return
-	end
-
-	local attachment_pose = Matrix4x4.from_translation(translation_offset)
-
-	World.link_particles(world, effect_id, unit, node_index, attachment_pose, "destroy")
-
-	tracked_effects_by_unit[unit] = {
-		effect_id = effect_id,
-		pickup_type = pickup_type,
-		world = world,
-	}
-end
-
-local function register_deployable_unit(unit, pickup_type)
-	if not unit or not pickup_type then
-		return
-	end
-
-	tracked_deployables_by_unit[unit] = pickup_type
-end
-
-local function register_pickup_unit(unit)
-	if not is_alive_unit(unit) then
-		return
-	end
-
-	local pickup_type = pickup_type_from_unit(unit)
-
-	if not pickup_type then
-		return
-	end
-
-	tracked_pickups_by_unit[unit] = pickup_type
-end
-
-local function add_registered_pickup_units(desired_units)
-	for unit, pickup_type in pairs(tracked_pickups_by_unit) do
-		if is_alive_unit(unit) and pickup_type_enabled(pickup_type) then
-			desired_units[unit] = pickup_type
-		else
-			tracked_pickups_by_unit[unit] = nil
-		end
+	if not initial_call then
+		HolyLightCore.stop_all_effects()
 	end
 end
 
-local function add_marker_units(desired_units)
-	local ui_manager = Managers.ui
-	local hud = ui_manager and ui_manager:get_hud()
-	local world_markers = hud and hud:element("HudElementWorldMarkers")
-	local markers_by_type = world_markers and world_markers._markers_by_type
-
-	if not markers_by_type then
-		return
-	end
-
-	for _, markers in pairs(markers_by_type) do
-		for i = 1, #markers do
-			local marker = markers[i]
-			local unit = marker and marker.unit
-			local pickup_type = unit and pickup_type_from_unit(unit)
-
-			if not pickup_type then
-				pickup_type = pickup_type_from_marker_data(marker)
-			end
-
-			if type(unit) == "userdata" and pickup_type and pickup_type_enabled(pickup_type) then
-				desired_units[unit] = pickup_type
-			end
-		end
+mod.on_unload = function(exit_game)
+	if not exit_game then
+		HolyLightCore.clear_mission_state()
 	end
 end
 
-local function add_deployable_units(desired_units)
-	for unit, pickup_type in pairs(tracked_deployables_by_unit) do
-		if is_alive_unit(unit) and pickup_type_enabled(pickup_type) then
-			desired_units[unit] = pickup_type
-		else
-			tracked_deployables_by_unit[unit] = nil
-		end
+mod.on_game_state_changed = function(status, state_name)
+	if status == "exit" and state_name == "StateGameplay" then
+		HolyLightCore.clear_mission_state()
 	end
 end
 
-local function sync_effects()
-	if not mod_enabled() then
-		stop_all_effects()
-		return
-	end
-
-	local desired_units = {}
-
-	add_marker_units(desired_units)
-	add_registered_pickup_units(desired_units)
-	add_deployable_units(desired_units)
-
-	for unit, pickup_type in pairs(desired_units) do
-		spawn_effect_for_unit(unit, pickup_type)
-	end
-
-	for unit, effect_data in pairs(tracked_effects_by_unit) do
-		local desired_pickup_type = desired_units[unit]
-
-		if not is_alive_unit(unit) or not desired_pickup_type or effect_data.pickup_type ~= desired_pickup_type then
-			stop_effect_for_unit(unit)
-		end
+mod.on_setting_changed = function(setting_id)
+	if HolyLightSettings.refresh_setting(setting_id) then
+		HolyLightCore.request_sync()
 	end
 end
 
-mod.on_all_mods_loaded = function()
-	local is_mod_loading = true
-
-	mod:hook_require("scripts/extension_systems/unit_templates", function(instance)
-		if not is_mod_loading then
-			return
-		end
-
-		if instance.pickup then
-			mod:hook_safe(instance.pickup, "local_unit_spawned", function(unit)
-				register_pickup_unit(unit)
-			end)
-
-			mod:hook_safe(instance.pickup, "husk_unit_spawned", function(unit)
-				register_pickup_unit(unit)
-			end)
-		end
-
-		if instance.medical_crate_deployable then
-			mod:hook_safe(instance.medical_crate_deployable, "husk_init", function(unit)
-				register_deployable_unit(unit, "medical_crate_deployable")
-			end)
-
-			mod:hook_safe(
-				instance.medical_crate_deployable,
-				"local_unit_spawned",
-				function(unit)
-					register_deployable_unit(unit, "medical_crate_deployable")
-				end
-			)
-		end
-
-		is_mod_loading = false
-	end)
+mod.on_settings_reset = function()
+	refresh_all_settings()
 end
 
-mod.update = function()
-	sync_effects()
-end
-
-mod.on_setting_changed = function()
-	if not mod_enabled() then
-		stop_all_effects()
-		return
-	end
-
-	for unit, effect_data in pairs(tracked_effects_by_unit) do
-		if effect_data.pickup_type ~= nil then
-			stop_effect_for_unit(unit)
-		end
-	end
-end
-
-mod.on_game_state_changed = function(status)
-	if status == "exit" then
-		stop_all_effects()
-	end
-end
-
-mod.on_unload = function()
-	stop_all_effects()
-end
-
-mod.on_disabled = function()
-	stop_all_effects()
+mod.update = function(dt)
+	HolyLightCore.update(dt)
 end
